@@ -5,6 +5,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import type { NewThreadRequest } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@/components/ui/coarse-pointer-sizing";
 import { Icon } from "@/components/ui/icon";
+import { AssignChatDialog } from "@/components/AssignChatDialog";
 import { BotAvatar } from "@/components/BotAvatar";
 import { ChatRow } from "@/components/ChatRow";
 import { useRelativeClock } from "@/components/relative-time";
@@ -24,15 +26,14 @@ import { useBotsRpc, useQuery } from "@/components/use-query";
 import { PANEL_PATH } from "@/components/panel-path";
 import { cn } from "@/lib/utils";
 import { displayName, draftBlockers, type Bot } from "@/bots";
+import {
+  buildBotDefaultEnvironment,
+  launchComposerSeeds,
+} from "@/lib/launch-preset";
 
-/**
- * The content-pane header shared by BotHome and BotChatView. There's no
- * dropdown primitive vendored under components/ui and this plugin adds no
- * new dependencies, so the more-actions menu is a plain absolutely-positioned
- * panel of buttons rather than a radix dropdown.
- */
 export function BotHeader({
   bot,
+  hostName,
   onBack,
   onSettings,
   onNewChat,
@@ -41,23 +42,18 @@ export function BotHeader({
   onGoToBotPage,
 }: {
   bot: Bot;
+  hostName?: string | null;
   onBack?: () => void;
   onSettings: () => void;
   onNewChat: () => void;
   onEditBot: () => void;
   onDeleteBot: () => void;
-  /** Omit when already on the bot's own page — the name renders as plain text. */
   onGoToBotPage?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // The menu used to close on the trigger's own onBlur, which fires on
-  // mousedown — before a menu item's click ever lands, so every item was
-  // dead. Closing on the *container's* blur instead, and only when focus
-  // actually left the container, lets focus move from the trigger to an
-  // item without closing the menu out from under the click.
   function onMenuContainerBlur(event: React.FocusEvent<HTMLDivElement>) {
     const next = event.relatedTarget;
     if (next !== null && event.currentTarget.contains(next)) return;
@@ -70,7 +66,13 @@ export function BotHeader({
     triggerRef.current?.focus();
   }
 
-  const subtitle = [bot.providerId, bot.model, bot.reasoningLevel]
+  const subtitle = [
+    bot.role || null,
+    hostName || null,
+    bot.providerId,
+    bot.model,
+    bot.reasoningLevel,
+  ]
     .filter((part) => part !== null && part !== "")
     .join(" · ");
 
@@ -86,19 +88,32 @@ export function BotHeader({
           <Icon name="ChevronLeft" aria-hidden />
         </button>
       )}
-      <BotAvatar botId={bot.id} emoji={bot.emoji} avatar={bot.avatar} size="sm" animated />
+      <BotAvatar
+        botId={bot.id}
+        emoji={bot.emoji}
+        avatar={bot.avatar}
+        size="sm"
+        animated
+      />
       <div className="min-w-0 flex-1">
-        {onGoToBotPage === undefined ? (
-          <p className="truncate text-sm font-medium">{displayName(bot)}</p>
-        ) : (
-          <button
-            type="button"
-            onClick={onGoToBotPage}
-            className="truncate text-left text-sm font-medium hover:underline"
-          >
-            {displayName(bot)}
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {onGoToBotPage === undefined ? (
+            <p className="truncate text-sm font-medium">{displayName(bot)}</p>
+          ) : (
+            <button
+              type="button"
+              onClick={onGoToBotPage}
+              className="truncate text-left text-sm font-medium hover:underline"
+            >
+              {displayName(bot)}
+            </button>
+          )}
+          {bot.cuaEnabled ? (
+            <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+              CUA
+            </Badge>
+          ) : null}
+        </div>
         {subtitle === "" ? null : (
           <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
         )}
@@ -169,8 +184,6 @@ export function BotHeader({
         ) : null}
       </div>
 
-      {/* Deleting is irreversible, so it always goes through this confirmation
-          rather than firing straight off the menu click. */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -211,9 +224,8 @@ export function BotHome({
   const navigate = useBbNavigate();
   const [instructionsExpanded, setInstructionsExpanded] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
 
-  // One round trip: the bot, the picker options the composer needs, and its
-  // chat list, so this pane never waterfalls into a second call after load.
   const { data, error, reload } = useQuery(
     () =>
       Promise.all([
@@ -232,6 +244,7 @@ export function BotHome({
   }
 
   const bot = data[0].bot;
+  const docs = data[0].docs ?? [];
   if (bot === null) {
     return (
       <p className="p-4 text-sm text-muted-foreground">
@@ -239,20 +252,16 @@ export function BotHome({
       </p>
     );
   }
-  const { personalProjectId } = data[1];
+  const { personalProjectId, hosts = [] } = data[1];
+  const hostName = bot.hostId
+    ? hosts.find((h) => h.id === bot.hostId)?.name ?? null
+    : null;
   const chats = data[2].chats;
   const archivedChats = data[2].archivedChats;
-  // TS's control-flow narrowing of `bot` doesn't reach into the closures
-  // below, so the name is captured here rather than re-read from `bot`.
   const botName = displayName(bot);
 
-  // The composer only clears its draft when onSubmit resolves and keeps it
-  // if onSubmit throws, so a failed create never loses the user's message
-  // or uploaded images — toast and rethrow rather than swallow the error.
   async function startChat(request: NewThreadRequest) {
     try {
-      // Spread into a plain object so the SDK's NewThreadRequest interface
-      // fits the RPC's loose schema; every field is forwarded unchanged.
       const started = await rpc.call("startChat", {
         botId,
         request: { ...request },
@@ -278,11 +287,23 @@ export function BotHome({
 
   const isDraft = bot.status === "draft";
   const blockers = draftBlockers(bot);
+  const defaultEnvironment = buildBotDefaultEnvironment({
+    hostId: bot.hostId,
+    projectId: bot.projectId,
+    workspace: bot.launchPreset?.workspace,
+  });
+  const composerSeeds = launchComposerSeeds({
+    providerId: bot.providerId,
+    model: bot.model,
+    reasoningLevel: bot.reasoningLevel,
+    launchPreset: bot.launchPreset,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <BotHeader
         bot={bot}
+        hostName={hostName}
         onBack={onBack}
         onSettings={() =>
           navigate.toPluginPanel(PANEL_PATH, { subPath: `${botId}/edit` })
@@ -298,11 +319,7 @@ export function BotHome({
       <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">
         <div className="mx-auto w-full max-w-2xl space-y-5">
           {bot.instructions.length === 0 ? null : (
-            <div className="rounded-lg border border-border bg-card p-3">
-              {/* No `block` here: it also sets `display` and, sitting later in
-                  the generated CSS at equal specificity, silently beats
-                  line-clamp's -webkit-box — that's what let the old BotDetail
-                  page render the whole instruction text uncollapsed. */}
+            <div className="rounded-lg border border-border bg-card p-3 space-y-2">
               <span
                 className={cn(
                   "whitespace-pre-wrap break-words text-sm text-muted-foreground",
@@ -311,20 +328,39 @@ export function BotHome({
               >
                 {bot.instructions}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setInstructionsExpanded((expanded) => !expanded)
-                }
-                className="mt-1 flex items-center gap-1 text-xs font-medium text-foreground/70 hover:text-foreground"
-              >
-                {instructionsExpanded ? "Show less" : "Show more"}
-                <Icon
-                  name={instructionsExpanded ? "ChevronUp" : "ChevronDown"}
-                  className="size-3.5"
-                  aria-hidden
-                />
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInstructionsExpanded((expanded) => !expanded)
+                  }
+                  className="flex items-center gap-1 text-xs font-medium text-foreground/70 hover:text-foreground"
+                >
+                  {instructionsExpanded ? "Show less" : "Show more"}
+                  <Icon
+                    name={instructionsExpanded ? "ChevronUp" : "ChevronDown"}
+                    className="size-3.5"
+                    aria-hidden
+                  />
+                </button>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  {bot.memory ? (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                      Memory ({bot.memory.length} chars)
+                    </Badge>
+                  ) : null}
+                  {docs.length > 0 ? (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                      {docs.length} .md doc{docs.length === 1 ? "" : "s"}
+                    </Badge>
+                  ) : null}
+                  {bot.cuaEnabled ? (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                      CUA Desktop ({bot.cuaSandboxMode})
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
             </div>
           )}
 
@@ -353,17 +389,11 @@ export function BotHome({
           ) : (
             <>
               <NewThreadComposer
-                defaultProjectId={bot.projectId ?? personalProjectId ?? undefined}
-                defaultProviderId={bot.providerId}
-                defaultModel={bot.model}
-                {...(bot.reasoningLevel === null
-                  ? {}
-                  : {
-                      // The pinned SDK typings still list a fixed set of
-                      // levels; bb accepts any level the provider declares.
-                      defaultReasoningLevel:
-                        bot.reasoningLevel as NewThreadRequest["reasoningLevel"],
-                    })}
+                defaultProjectId={
+                  bot.projectId ?? personalProjectId ?? undefined
+                }
+                {...(defaultEnvironment ? { defaultEnvironment } : {})}
+                {...composerSeeds}
                 placeholder={`Message ${displayName(bot)}…`}
                 layout="document"
                 draftKey={`bots:start:${botId}`}
@@ -371,9 +401,20 @@ export function BotHome({
               />
 
               <div className="space-y-2">
-                <h3 className="text-sm font-medium">
-                  Chats ({chats.length})
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-medium">
+                    Chats ({chats.length})
+                  </h3>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setAssignOpen(true)}
+                  >
+                    Assign chat…
+                  </Button>
+                </div>
                 {chats.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     No chats yet.
@@ -439,6 +480,14 @@ export function BotHome({
           )}
         </div>
       </div>
+
+      <AssignChatDialog
+        botId={botId}
+        botName={botName}
+        open={assignOpen}
+        onOpenChange={setAssignOpen}
+        onAssigned={reload}
+      />
     </div>
   );
 }

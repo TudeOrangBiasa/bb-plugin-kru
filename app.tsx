@@ -1,10 +1,10 @@
 // bb-plugin-bots — frontend entry.
-//
-// A persistent left rail of bots (BotRail) beside a content pane. The chat
-// pane is BB's own ThreadChat component, so this plugin never reimplements a
-// composer or a timeline.
 import { useEffect, useState, type ReactNode } from "react";
-import { definePluginApp, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import {
+  definePluginApp,
+  experimental_THREAD_INFO_ROW_GROUPS,
+  useBbNavigate,
+} from "@get-bb/plugin-sdk/app";
 import type { PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { parseRoute } from "@/bots";
@@ -12,13 +12,17 @@ import { BotChatView } from "@/components/BotChatView";
 import { BotEditor } from "@/components/BotEditor";
 import { BotHome } from "@/components/BotHome";
 import { BotRail } from "@/components/BotRail";
+import {
+  threadBotActionRegistration,
+  ThreadBotInfoRow,
+  ThreadBotPromptSection,
+} from "@/components/ThreadBotSlots";
 import { PANEL_PATH } from "@/components/panel-path";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@/components/ui/coarse-pointer-sizing";
 import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { Icon } from "@/components/ui/icon";
 import { useBotsRpc } from "@/components/use-query";
 
-/** A document-style pane (root empty state, transient create, the editor). */
 function DocumentPane({
   onBack,
   children,
@@ -54,9 +58,6 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
   const isCompact = useIsCompactViewport();
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
 
-  // "new" is a transient route, not a real screen: create a draft row
-  // immediately and replace-navigate into its editor. BotEditor's `botId`
-  // prop is non-null, so nothing here ever mounts it without a real id.
   useEffect(() => {
     if (route.view !== "new" || isCreatingDraft) return;
     setIsCreatingDraft(true);
@@ -123,10 +124,6 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
       break;
   }
 
-  // One pane at a time on a compact viewport: the rail alone at the root,
-  // the content pane alone (with its own back affordance) once a bot is
-  // selected. Both panes own their own scrolling, so neither can produce a
-  // double scrollbar.
   if (isCompact) {
     return (
       <div className="h-full min-h-0">
@@ -141,7 +138,10 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
 
   return (
     <div className="flex h-full min-h-0">
-      <BotRail selectedBotId={selectedBotId} selectedThreadId={route.view === "chat" ? route.threadId : null} />
+      <BotRail
+        selectedBotId={selectedBotId}
+        selectedThreadId={route.view === "chat" ? route.threadId : null}
+      />
       <div className="min-h-0 flex-1">{content}</div>
     </div>
   );
@@ -154,5 +154,16 @@ export default definePluginApp((app) => {
     icon: "Bot",
     path: PANEL_PATH,
     component: BotsPanel,
+  });
+  app.slots.experimental_threadAction(threadBotActionRegistration);
+  app.slots.experimental_threadInfoRow({
+    id: "thread-bot",
+    group: experimental_THREAD_INFO_ROW_GROUPS.thread,
+    component: ThreadBotInfoRow,
+  });
+  app.slots.experimental_threadInfoSection({
+    id: "thread-bot-prompt",
+    group: "0_bot",
+    component: ThreadBotPromptSection,
   });
 });

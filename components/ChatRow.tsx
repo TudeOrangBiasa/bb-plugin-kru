@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
-import { experimental_useSidebarThreadActions } from "@get-bb/plugin-sdk/app";
+import {
+  experimental_useThreadRequests,
+  useSdk,
+} from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@/components/ui/coarse-pointer-sizing";
 import { Icon } from "@/components/ui/icon";
@@ -36,7 +39,8 @@ export function ChatRow({
   reload: () => void;
 }) {
   const rpc = useBotsRpc();
-  const actions = experimental_useSidebarThreadActions();
+  const sdk = useSdk();
+  const threadRequests = experimental_useThreadRequests();
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(chat.title ?? "");
@@ -79,7 +83,7 @@ export function ChatRow({
     }
     setIsEditing(false);
     try {
-      await actions.rename(chat.threadId, trimmed);
+      await sdk.threads.update({ threadId: chat.threadId, title: trimmed });
       reload();
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
@@ -88,30 +92,28 @@ export function ChatRow({
 
   function togglePin() {
     setMenuOpen(false);
-    actions
-      .setPinned(chat.threadId, chat.pinnedAt === null)
+    const call =
+      chat.pinnedAt === null
+        ? sdk.threads.pin({ threadId: chat.threadId })
+        : sdk.threads.unpin({ threadId: chat.threadId });
+    call.then(reload).catch((cause: unknown) => {
+      toast.error(cause instanceof Error ? cause.message : String(cause));
+    });
+  }
+
+  function doArchive() {
+    setMenuOpen(false);
+    void threadRequests
+      .requestArchive([chat.threadId])
       .then(reload)
       .catch((cause: unknown) => {
         toast.error(cause instanceof Error ? cause.message : String(cause));
       });
   }
 
-  function doArchive() {
-    setMenuOpen(false);
-    try {
-      actions.archive(chat.threadId);
-      reload();
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
-    }
-  }
-
   function doDelete() {
     setMenuOpen(false);
-    // BB's own delete confirmation owns this — it counts child threads
-    // first. The SDK deliberately has no silent delete, so this plugin
-    // never builds its own confirmation dialog.
-    actions.requestDelete(chat.threadId);
+    void threadRequests.requestDelete([chat.threadId]);
   }
 
   async function doUnarchive() {

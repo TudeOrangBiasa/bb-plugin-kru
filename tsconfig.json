@@ -23,6 +23,7 @@
   },
   "include": [
     "server.ts",
+    "contract.ts",
     "app.tsx",
     "bots.ts",
     "components",

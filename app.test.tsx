@@ -709,7 +709,16 @@ describe("bots nav panel", () => {
 
   it("fires Pin from a chat row's ⋯ menu despite the trigger losing focus to the item", async () => {
     const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "bot_1" }, { rpc: CHAT_ROW_RPC });
+    const slot = renderSlot(panel, { subPath: "bot_1" }, {
+      rpc: CHAT_ROW_RPC,
+      sdk: {
+        threads: {
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+          update: async () => ({}) as never,
+        },
+      },
+    });
 
     await slot.findByText("Chats (1)");
     // Two "More actions" triggers exist on this page (the header's and the
@@ -727,10 +736,9 @@ describe("bots nav panel", () => {
     pinItem.click();
 
     await waitFor(() => {
-      expect(slot.inspection.sidebarActionCalls).toContainEqual({
-        method: "setPinned",
-        threadId: "thr_new",
-        pinned: true,
+      expect(slot.inspection.sdkCalls).toContainEqual({
+        method: "threads.pin",
+        args: [{ threadId: "thr_new" }],
       });
     });
     slot.lifecycle.unmount();
@@ -738,7 +746,16 @@ describe("bots nav panel", () => {
 
   it("renames a chat inline: Enter commits the trimmed title, Escape cancels, and an unchanged/empty value fires nothing", async () => {
     const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "bot_1" }, { rpc: CHAT_ROW_RPC });
+    const slot = renderSlot(panel, { subPath: "bot_1" }, {
+      rpc: CHAT_ROW_RPC,
+      sdk: {
+        threads: {
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+          update: async () => ({}) as never,
+        },
+      },
+    });
 
     await slot.findByText("Chats (1)");
     const menuButtons = await slot.findAllByLabelText("More actions");
@@ -755,7 +772,7 @@ describe("bots nav panel", () => {
     fireEvent.change(input, { target: { value: "New name" } });
     fireEvent.keyDown(input, { key: "Escape" });
     expect(
-      slot.inspection.sidebarActionCalls.some((call) => call.method === "rename"),
+      slot.inspection.sdkCalls.some((call) => call.method === "threads.update"),
     ).toBe(false);
     await slot.findByText("Chats (1)");
 
@@ -770,7 +787,7 @@ describe("bots nav panel", () => {
     fireEvent.change(input2, { target: { value: "   " } });
     fireEvent.keyDown(input2, { key: "Enter" });
     expect(
-      slot.inspection.sidebarActionCalls.some((call) => call.method === "rename"),
+      slot.inspection.sdkCalls.some((call) => call.method === "threads.update"),
     ).toBe(false);
 
     // Reopen, type an actual new title, Enter commits it, trimmed.
@@ -785,10 +802,9 @@ describe("bots nav panel", () => {
     fireEvent.keyDown(input3, { key: "Enter" });
 
     await waitFor(() => {
-      expect(slot.inspection.sidebarActionCalls).toContainEqual({
-        method: "rename",
-        threadId: "thr_new",
-        title: "Treasure map",
+      expect(slot.inspection.sdkCalls).toContainEqual({
+        method: "threads.update",
+        args: [{ threadId: "thr_new", title: "Treasure map" }],
       });
     });
     slot.lifecycle.unmount();
@@ -837,9 +853,9 @@ describe("bots nav panel", () => {
     archiveItem.click();
 
     await waitFor(() => {
-      expect(slot.inspection.sidebarActionCalls).toContainEqual({
-        method: "archive",
-        threadId: "thr_new",
+      expect(slot.inspection.experimental_threadRequestCalls).toContainEqual({
+        method: "requestArchive",
+        threadIds: ["thr_new"],
       });
     });
     slot.lifecycle.unmount();
@@ -859,9 +875,9 @@ describe("bots nav panel", () => {
     deleteItem.click();
 
     await waitFor(() => {
-      expect(slot.inspection.sidebarActionCalls).toContainEqual({
+      expect(slot.inspection.experimental_threadRequestCalls).toContainEqual({
         method: "requestDelete",
-        threadId: "thr_new",
+        threadIds: ["thr_new"],
       });
     });
     // No local confirmation dialog ever appears for a chat-row delete.
@@ -923,6 +939,84 @@ describe("bots nav panel", () => {
       );
       expect(call?.input).toEqual({ threadId: "thr_old" });
     });
+    slot.lifecycle.unmount();
+  });
+
+  it("renders Machine selector, Context import dialog, and CUA headroom panel in BotEditor", async () => {
+    const panel = await loadPanel();
+    const EXTENDED_RPC = {
+      ...RPC,
+      listOptions: () => ({
+        providers: [{ id: "codex", displayName: "Codex", available: true }],
+        projects: [{ id: "proj_work", name: "Work" }],
+        personalProjectId: "proj_personal",
+        hosts: [
+          { id: "host_homelab", name: "homelab", connected: true, osFamily: "linux" },
+          { id: "host_mac", name: "MacBook Pro", connected: true, osFamily: "darwin" },
+        ],
+        defaultHostId: "host_homelab",
+        sections: [{ id: "sec_1", name: "Ops", sortOrder: 0 }],
+      }),
+      getBot: () => ({
+        bot: {
+          ...BOT_WITH_CHATS,
+          role: "Operator",
+          memory: "- Remember this",
+          settings: {},
+          hostId: "host_homelab",
+          sectionId: "sec_1",
+          sortOrder: 0,
+          launchPreset: null,
+          cuaEnabled: true,
+          cuaSandboxMode: "proto",
+          cuaSandboxName: "bot-ops",
+          cuaCpu: 2,
+          cuaMemoryMb: 2048,
+          cuaBrowser: false,
+        },
+        docs: [],
+      }),
+      cuaStatus: () => ({
+        compute: {
+          reachable: true,
+          error: null,
+          totalRamMb: 18820,
+          availableRamMb: 12335,
+          runningCount: 1,
+          maxConcurrentSandboxes: 2,
+          minHeadroomMb: 8192,
+          canStartAnother: true,
+          headroomReason: null,
+          sandboxes: [
+            {
+              id: "local:proto",
+              name: "proto",
+              state: "running",
+              status: "ready",
+              kind: "container",
+              runtime: "runc",
+              sizeBytes: 135180288,
+            },
+          ],
+        },
+        botSandboxName: "bot-ops",
+        botSandbox: null,
+      }),
+    };
+
+    const slot = renderSlot(panel, { subPath: "bot_1/edit" }, { rpc: EXTENDED_RPC });
+    await slot.findByLabelText("Machine");
+    await slot.findByText("homelab");
+
+    fireEvent.click(slot.getByRole("tab", { name: /Context/i }));
+    await slot.findByLabelText("Instructions (SOUL.md)");
+    fireEvent.click(slot.getByRole("button", { name: "Import .md…" }));
+    await slot.findByText("Import Markdown & Bot Files");
+    fireEvent.click(slot.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(slot.getByRole("tab", { name: /Computer \(CUA\)/i }));
+    await slot.findByText("Homelab Compute Headroom");
+    await slot.findByText(/Safe headroom available/);
     slot.lifecycle.unmount();
   });
 });

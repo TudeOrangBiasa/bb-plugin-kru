@@ -1,6 +1,34 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { createCuaClient } from "./lib/cua.js";
 import plugin from "./server.js";
+
+function configureFor(
+  host: ReturnType<typeof createFakePluginHost>,
+  threadId: string,
+  parentThreadId: string | null = null,
+) {
+  const provide = host.harness.registrations.agentConfigurationProvider;
+  if (!provide) throw new Error("agentConfigurationProvider not registered");
+  return provide({
+    pluginMetadata: {},
+    thread: { id: threadId, title: null, parentThreadId, sourceThreadId: null },
+    project: { id: "proj_personal", kind: "personal", name: "Personal", gitRemoteUrl: null },
+    provider: { id: "codex", model: "gpt-5.5", capabilities: { supportsNativeUserQuestion: false } },
+    origin: { kind: "thread" },
+    environment: null,
+    host: null,
+  } as unknown as Parameters<typeof provide>[0]);
+}
+
+function getTool(
+  host: ReturnType<typeof createFakePluginHost>,
+  name: string,
+) {
+  const tool = host.harness.registrations.agentTools.find((t) => t.name === name);
+  if (!tool) throw new Error(`Agent tool not registered: ${name}`);
+  return tool;
+}
 
 const PROJECTS = [
   { id: "proj_personal", name: "Personal", kind: "personal", sources: [] },
@@ -202,15 +230,17 @@ describe("instruction routing", () => {
       request: makeRequest(),
     })) as { threadId: string };
 
-    const provide = host.harness.registrations.instructionProvider;
+    const provide = host.harness.registrations.agentConfigurationProvider;
     expect(provide).not.toBeNull();
 
-    const forBot = provide!({ threadId, projectId: "proj_personal" });
-    expect(forBot).toContain("Pirate");
-    expect(forBot).toContain("Always answer in pirate speak.");
+    const forBot = configureFor(host, threadId);
+    expect(forBot.instructions).toContain("Pirate");
+    expect(forBot.instructions).toContain("Always answer in pirate speak.");
+    expect(forBot.tools).toContain("bot_read_state");
+    expect(forBot.skills).toEqual(["bots"]);
 
     // The guard that keeps personas out of every other thread in BB.
-    expect(provide!({ threadId: "thr_unrelated", projectId: "p" })).toBeNull();
+    expect(configureFor(host, "thr_unrelated")).toEqual({ tools: [], skills: [] });
   });
 
   it("stops contributing once the bot is deleted", async () => {
@@ -221,8 +251,7 @@ describe("instruction routing", () => {
     })) as { threadId: string };
     await host.harness.behavior.callRpc("deleteBot", { botId });
 
-    const provide = host.harness.registrations.instructionProvider!;
-    expect(provide({ threadId, projectId: "proj_personal" })).toBeNull();
+    expect(configureFor(host, threadId)).toEqual({ tools: [], skills: [] });
   });
 });
 
@@ -333,10 +362,9 @@ describe("startChat", () => {
       request: makeRequest(),
     })) as { threadId: string };
 
-    const provide = host.harness.registrations.instructionProvider!;
-    const instructions = provide({ threadId, projectId: "proj_personal" });
-    expect(instructions).toContain("Pirate");
-    expect(instructions).toContain("Always answer in pirate speak.");
+    const config = configureFor(host, threadId);
+    expect(config.instructions).toContain("Pirate");
+    expect(config.instructions).toContain("Always answer in pirate speak.");
   });
 });
 
@@ -345,8 +373,23 @@ describe("persistence", () => {
     const legacy = makeHost();
     const db = legacy.bb.storage.database();
     legacy.bb.storage.migrate(db, [
-      `CREATE TABLE IF NOT EXISTS bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, emoji TEXT NOT NULL, instructions TEXT NOT NULL, provider_id TEXT NOT NULL, model TEXT NOT NULL, reasoning_level TEXT, project_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
-      `CREATE TABLE IF NOT EXISTS bot_threads (thread_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS bots (
+       id              TEXT PRIMARY KEY,
+       name            TEXT NOT NULL,
+       emoji           TEXT NOT NULL,
+       instructions    TEXT NOT NULL,
+       provider_id     TEXT NOT NULL,
+       model           TEXT NOT NULL,
+       reasoning_level TEXT,
+       project_id      TEXT,
+       created_at      INTEGER NOT NULL,
+       updated_at      INTEGER NOT NULL
+     )`,
+      `CREATE TABLE IF NOT EXISTS bot_threads (
+       thread_id  TEXT PRIMARY KEY,
+       bot_id     TEXT NOT NULL,
+       created_at INTEGER NOT NULL
+     )`,
       `CREATE INDEX IF NOT EXISTS bot_threads_bot_id ON bot_threads(bot_id)`,
       `ALTER TABLE bots ADD COLUMN status TEXT NOT NULL DEFAULT 'published'`,
     ]);
@@ -385,8 +428,7 @@ describe("persistence", () => {
     )) as { bots: { id: string }[] };
     expect(bots.map((bot) => bot.id)).toEqual([botId]);
 
-    const provide = host.harness.registrations.instructionProvider!;
-    expect(provide({ threadId, projectId: "proj_personal" })).toContain("Pirate");
+    expect(configureFor(host, threadId).instructions).toContain("Pirate");
   });
 
   it("reads a bot inserted before the status column existed as published", async () => {
@@ -603,12 +645,9 @@ describe("thread.archived event", () => {
       thread: makeThreadResponse({ id: threadId }),
     });
 
-    // Still mapped: contributeInstructions must keep returning this bot's
+    // Still mapped: configure must keep returning this bot's
     // persona once the thread is unarchived and resumed.
-    const provide = host.harness.registrations.instructionProvider!;
-    expect(provide({ threadId, projectId: "proj_personal" })).toContain(
-      "Pirate",
-    );
+    expect(configureFor(host, threadId).instructions).toContain("Pirate");
     const row = host.bb.storage
       .database()
       .prepare("SELECT thread_id FROM bot_threads WHERE thread_id = ?")
@@ -685,5 +724,352 @@ describe("listModels", () => {
     expect(
       await host.harness.behavior.callRpc("getBot", { botId }),
     ).toMatchObject({ bot: { reasoningLevel: "turbo" } });
+  });
+});
+
+describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () => {
+  it("defaults new bots to homelab machine and persists hostId changes", async () => {
+    const h = createFakePluginHost({
+      pluginId: "bots",
+      sdk: {
+        hosts: {
+          list: async () => [
+            { id: "host_mac", name: "MacBook Pro Todayz", status: "connected", os: { family: "darwin" } },
+            { id: "host_homelab", name: "homelab", status: "connected", os: { family: "linux" } },
+          ],
+        },
+        projects: { list: async () => PROJECTS },
+        providers: { list: async () => [{ id: "codex", displayName: "Codex", available: true }] },
+      },
+    });
+    await plugin(h.bb);
+
+    const opts = (await h.harness.behavior.callRpc("listOptions", null)) as {
+      defaultHostId: string | null;
+      hosts: { id: string; name: string }[];
+    };
+    expect(opts.defaultHostId).toBe("host_homelab");
+
+    const { botId } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    const { bot: createdBot } = (await h.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { cuaSandboxMode: string; cuaMemoryMb: number };
+    };
+    expect(createdBot.cuaSandboxMode).toBe("proto");
+    expect(createdBot.cuaMemoryMb).toBe(2048);
+    expect(await h.harness.behavior.callRpc("getBot", { botId })).toMatchObject({
+      bot: { hostId: "host_homelab" },
+    });
+
+    await h.harness.behavior.callRpc("saveBot", { botId, patch: { hostId: "host_mac" } });
+    expect(await h.harness.behavior.callRpc("getBot", { botId })).toMatchObject({
+      bot: { hostId: "host_mac" },
+    });
+  });
+
+  it("imports SOUL.md, MEMORY.md, settings.json, and extra .md files locally and from a machine", async () => {
+    const h = createFakePluginHost({
+      pluginId: "bots",
+      sdk: {
+        hosts: {
+          list: async () => [
+            { id: "host_homelab", name: "homelab", status: "connected", os: { family: "linux" } },
+          ],
+          directory: async ({ path }: { path?: string }) => ({
+            directory: path ?? "/home/todayz/.openclaw/workspace",
+            parent: "/home/todayz/.openclaw",
+            entries: [
+              { name: "SOUL.md", path: "/home/todayz/.openclaw/workspace/SOUL.md", kind: "file" },
+              { name: "USER.md", path: "/home/todayz/.openclaw/workspace/USER.md", kind: "file" },
+            ],
+          }),
+        },
+        files: {
+          read: async ({ path }: { path: string }) => ({
+            content: path.endsWith("SOUL.md") ? "Remote Soul" : "Remote User Profile",
+            contentEncoding: "utf8",
+          }),
+        },
+        projects: { list: async () => PROJECTS },
+      },
+    });
+    await plugin(h.bb);
+
+    const { botId } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    const { bot: createdBot } = (await h.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { cuaSandboxMode: string; cuaMemoryMb: number };
+    };
+    expect(createdBot.cuaSandboxMode).toBe("proto");
+    expect(createdBot.cuaMemoryMb).toBe(2048);
+    const res = (await h.harness.behavior.callRpc("importMarkdownFiles", {
+      botId,
+      mode: "replace",
+      files: [
+        { filename: "SOUL.md", content: "I am a diligent researcher." },
+        { filename: "MEMORY.md", content: "- User likes terse answers.\n" },
+        { filename: "settings.json", content: '{"tone":"concise"}' },
+        { filename: "AGENTS.md", content: "Always cite files." },
+      ],
+    })) as { imported: { filename: string; target: string }[] };
+
+    expect(res.imported).toEqual([
+      { filename: "SOUL.md", target: "soul" },
+      { filename: "MEMORY.md", target: "memory" },
+      { filename: "settings.json", target: "settings" },
+      { filename: "AGENTS.md", target: "doc" },
+    ]);
+
+    const got = (await h.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { instructions: string; memory: string; settings: Record<string, unknown> };
+      docs: { filename: string; content: string }[];
+    };
+    expect(got.bot.instructions).toBe("I am a diligent researcher.");
+    expect(got.bot.memory).toContain("terse answers");
+    expect(got.bot.settings).toEqual({ tone: "concise" });
+    expect(got.docs[0]).toMatchObject({ filename: "AGENTS.md", content: "Always cite files." });
+
+    await h.harness.behavior.callRpc("importFromMachine", {
+      botId,
+      hostId: "host_homelab",
+      path: "/home/todayz/.openclaw/workspace",
+      mode: "replace",
+    });
+    const afterRemote = (await h.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { instructions: string };
+      docs: { filename: string; content: string }[];
+    };
+    expect(afterRemote.bot.instructions).toBe("Remote Soul");
+    expect(afterRemote.docs.map((d) => d.filename)).toContain("USER.md");
+  });
+
+  it("supports bot_read_state and bot_update_state with SHA256 conflict detection", async () => {
+    const { botId } = (await host.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    await host.harness.behavior.callRpc("saveBot", { botId, patch: PATCH });
+    await host.harness.behavior.callRpc("publishBot", { botId });
+    const { threadId } = (await host.harness.behavior.callRpc("startChat", {
+      botId,
+      request: makeRequest(),
+    })) as { threadId: string };
+
+    const readTool = getTool(host, "bot_read_state");
+    const updateTool = getTool(host, "bot_update_state");
+
+    await updateTool.execute(
+      { target: "memory", action: "append", fact: "Prefers dark mode" },
+      { threadId, projectId: "proj_personal", signal: new AbortController().signal },
+    );
+    const memJson = JSON.parse(
+      (await readTool.execute(
+        { target: "memory" },
+        { threadId, projectId: "proj_personal", signal: new AbortController().signal },
+      )) as string,
+    ) as { content: string; sha256: string; facts: string[] };
+    expect(memJson.facts).toEqual(["Prefers dark mode"]);
+
+    await expect(
+      updateTool.execute(
+        {
+          target: "memory",
+          action: "overwrite",
+          content: "Reset",
+          expectedSha256: "0".repeat(64),
+        },
+        { threadId, projectId: "proj_personal", signal: new AbortController().signal },
+      ),
+    ).rejects.toThrow("MEMORY.md changed");
+
+    await updateTool.execute(
+      {
+        target: "memory",
+        action: "overwrite",
+        content: "- Condensed fact\n",
+        expectedSha256: memJson.sha256,
+      },
+      { threadId, projectId: "proj_personal", signal: new AbortController().signal },
+    );
+    const after = (await host.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { memory: string };
+    };
+    expect(after.bot.memory).toBe("- Condensed fact\n");
+  });
+
+  it("supports sections, thread assignment/detachment, and peer coordination", async () => {
+    const sentMessages: unknown[] = [];
+    const h = createFakePluginHost({
+      pluginId: "bots",
+      sdk: {
+        projects: { list: async () => PROJECTS },
+        providers: { list: async () => [{ id: "codex", displayName: "Codex", available: true }] },
+        threads: {
+          spawn: async () => ({ id: `thr_${Math.random().toString(36).slice(2, 8)}` }),
+          list: async () => [
+            { id: "thr_alpha", title: "Alpha", titleFallback: null, status: "idle", updatedAt: 100, pinnedAt: null, archivedAt: null },
+            { id: "thr_beta", title: "Beta", titleFallback: null, status: "idle", updatedAt: 90, pinnedAt: null, archivedAt: null },
+          ],
+          get: async ({ threadId }: { threadId: string }) =>
+            makeThreadResponse({ id: threadId }),
+          send: async (args: unknown) => {
+            sentMessages.push(args);
+            return { delivery: "sent" };
+          },
+        },
+      },
+    });
+    await plugin(h.bb);
+
+    const sec = (await h.harness.behavior.callRpc("createSection", {
+      name: "Operations",
+    })) as { id: string; name: string };
+    const { botId: b1 } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    const { botId: b2 } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    await h.harness.behavior.callRpc("saveBot", {
+      botId: b1,
+      patch: { ...PATCH, name: "AlphaBot", sectionId: sec.id },
+    });
+    await h.harness.behavior.callRpc("saveBot", {
+      botId: b2,
+      patch: { ...PATCH, name: "BetaBot" },
+    });
+    await h.harness.behavior.callRpc("publishBot", { botId: b1 });
+    await h.harness.behavior.callRpc("publishBot", { botId: b2 });
+
+    await h.harness.behavior.callRpc("assignThread", { threadId: "thr_alpha", botId: b1 });
+    await h.harness.behavior.callRpc("assignThread", { threadId: "thr_beta", botId: b2 });
+
+    // Inherited child thread is owned by b1 until detached.
+    expect(configureFor(h, "thr_child", "thr_alpha").instructions).toContain("AlphaBot");
+    await h.harness.behavior.callRpc("assignThread", { threadId: "thr_child", botId: null });
+    expect(configureFor(h, "thr_child", "thr_alpha")).toEqual({ tools: [], skills: [] });
+
+    // Peer messaging via agent tool
+    const sendTool = getTool(h, "bot_send_message");
+    await sendTool.execute(
+      { bot: "BetaBot", message: "Please check build logs" },
+      { threadId: "thr_alpha", projectId: "proj_personal", signal: new AbortController().signal },
+    );
+    expect(sentMessages).toHaveLength(1);
+    expect(JSON.stringify(sentMessages[0])).toContain("AlphaBot");
+    expect(JSON.stringify(sentMessages[0])).toContain("Please check build logs");
+  });
+
+  it("enforces homelab CUA compute headroom and protects proto from deletion", async () => {
+    const commands: string[] = [];
+    let runningSandboxes = [
+      { id: "local:proto", name: "proto", state: "running", status: "ready", kind: "container", runtime: "runc", size_bytes: 1000 },
+    ];
+    let availRam = 12000;
+
+    const fakeCua = createCuaClient(
+      async (cmd) => {
+        commands.push(cmd);
+        if (cmd.includes("sb ls --json")) {
+          return {
+            stdout: `18820 ${availRam}\n${JSON.stringify(runningSandboxes)}`,
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        if (cmd.includes("sb create")) {
+          runningSandboxes.push({
+            id: "local:bot-test",
+            name: "bot-test",
+            state: "running",
+            status: "ready",
+            kind: "container",
+            runtime: "runc",
+            size_bytes: 1000,
+          });
+          return { stdout: "{}", stderr: "", exitCode: 0 };
+        }
+        if (cmd.includes("sb suspend")) {
+          runningSandboxes = runningSandboxes.map((s) =>
+            s.name === "bot-test" ? { ...s, state: "suspended" } : s,
+          );
+          return { stdout: "{}", stderr: "", exitCode: 0 };
+        }
+        return { stdout: "ok", stderr: "", exitCode: 0 };
+      },
+      () => ({ maxConcurrentSandboxes: 2, minHeadroomMb: 8192, sshTarget: "homelab-lan" }),
+    );
+
+    const h = createFakePluginHost({
+      pluginId: "bots",
+      sdk: {
+        projects: { list: async () => PROJECTS },
+        threads: { spawn: async () => ({ id: "thr_cua_1" }) },
+      },
+    });
+    await plugin(h.bb, { cuaClient: fakeCua });
+
+    const { botId } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    const { bot: createdBot } = (await h.harness.behavior.callRpc("getBot", { botId })) as {
+      bot: { cuaSandboxMode: string; cuaMemoryMb: number };
+    };
+    expect(createdBot.cuaSandboxMode).toBe("proto");
+    expect(createdBot.cuaMemoryMb).toBe(2048);
+    await h.harness.behavior.callRpc("saveBot", {
+      botId,
+      patch: {
+        ...PATCH,
+        cuaEnabled: true,
+        cuaSandboxMode: "dedicated",
+        cuaSandboxName: "bot-test",
+      },
+    });
+    await h.harness.behavior.callRpc("publishBot", { botId });
+    const { threadId } = (await h.harness.behavior.callRpc("startChat", {
+      botId,
+      request: makeRequest(),
+    })) as { threadId: string };
+
+    // CUA tools are configured on CUA-enabled bot threads.
+    const cfg = configureFor(h, threadId);
+    expect(cfg.tools).toContain("cua_ensure_sandbox");
+    expect(cfg.instructions).toContain("bot-test");
+
+    // 1/2 running & 12000 MB free -> create succeeds.
+    const ensured = (await h.harness.behavior.callRpc("cuaEnsureSandbox", { botId })) as {
+      ok: boolean;
+      botSandboxName: string;
+    };
+    expect(ensured.ok).toBe(true);
+    expect(ensured.botSandboxName).toBe("bot-test");
+
+    // Another bot using default shared mode ("proto") reuses running proto even at 2/2.
+    const { botId: bot2 } = (await h.harness.behavior.callRpc("createBot", null)) as { botId: string };
+    await h.harness.behavior.callRpc("saveBot", {
+      botId: bot2,
+      patch: { ...PATCH, cuaEnabled: true },
+    });
+    const sharedReuse = (await h.harness.behavior.callRpc("cuaEnsureSandbox", { botId: bot2 })) as {
+      ok: boolean;
+      botSandboxName: string;
+    };
+    expect(sharedReuse.ok).toBe(true);
+    expect(sharedReuse.botSandboxName).toBe("proto");
+
+    // Switching bot2 to dedicated mode at 2/2 running -> blocked by compute guard!
+    await h.harness.behavior.callRpc("saveBot", {
+      botId: bot2,
+      patch: { ...PATCH, cuaEnabled: true, cuaSandboxMode: "dedicated", cuaSandboxName: "bot-overflow" },
+    });
+    await expect(
+      h.harness.behavior.callRpc("cuaEnsureSandbox", { botId: bot2 }),
+    ).rejects.toThrow("Limit reached: 2/2 CUA sandboxes running");
+
+    // Suspend frees slot, but low RAM headroom (< 8192 MB) still blocks.
+    await h.harness.behavior.callRpc("cuaSuspendSandbox", { botId });
+    availRam = 6144;
+    await expect(
+      h.harness.behavior.callRpc("cuaEnsureSandbox", { botId: bot2 }),
+    ).rejects.toThrow("Low homelab RAM headroom");
+
+    // Never allow deleting shared proto sandbox.
+    await h.harness.behavior.callRpc("saveBot", {
+      botId,
+      patch: { cuaSandboxMode: "proto" },
+    });
+    await expect(
+      h.harness.behavior.callRpc("cuaDeleteSandbox", { botId }),
+    ).rejects.toThrow("Refusing to delete the shared baseline 'proto' sandbox");
   });
 });

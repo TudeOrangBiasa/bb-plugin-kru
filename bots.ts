@@ -1,22 +1,40 @@
 // Pure bot logic — no BB handle, no I/O. Everything here is unit-testable
 // without a running server.
+import {
+  AVATAR_COLORS,
+  AVATAR_EXPRESSION_IDS,
+  AVATAR_MOTION_IDS,
+  AVATAR_SHAPES,
+  type AvatarExpression,
+  type AvatarMotion,
+  type BlobAvatar,
+} from "./lib/appearance.js";
+import { parseLaunchPreset, type LaunchPreset } from "./lib/launch-preset.js";
+import { DEFAULT_CUA_CPU, DEFAULT_CUA_MEMORY_MB } from "./lib/cua-shared.js";
 
-/** BB truncates instruction contributions at 4096 characters. */
+export {
+  AVATAR_COLORS,
+  AVATAR_EXPRESSION_IDS,
+  AVATAR_MOTION_IDS,
+  AVATAR_SHAPES,
+  type AvatarExpression,
+  type AvatarMotion,
+  type BlobAvatar,
+};
+export type { LaunchPreset };
+
+/** Legacy per-section instruction budget (kept for unit compatibility). */
 export const INSTRUCTION_LIMIT = 4096;
 
 /**
- * Budget for the user's own instruction text, leaving room for the persona
- * wrapper renderBotInstructions puts around it.
+ * Budget for the user's SOUL.md / instructions text, leaving room for the
+ * persona wrapper renderBotInstructions puts around it.
  */
 export const MAX_INSTRUCTIONS = 3500;
-
+export const MAX_SOUL = 4096;
 export const MAX_NAME = 60;
+export const MAX_ROLE = 80;
 
-/**
- * The curated emoji set, grouped for the picker UI. Order within and across
- * groups matches the flat EMOJIS list below, which is derived from this so
- * the two can never drift apart.
- */
 export const EMOJI_GROUPS = [
   {
     label: "Characters",
@@ -49,37 +67,90 @@ const TINTS = [
   "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400",
 ] as const;
 
-/** BB reasoning levels are open strings; providers declare their own. */
 export type ReasoningLevel = string;
-
 export type BotStatus = "draft" | "published";
+export type CuaSandboxMode = "dedicated" | "proto";
 
-export const AVATAR_SHAPES = ["round", "flower", "star", "cloud", "heart", "shield", "hexagon", "sun", "triangle", "question", "exclaim", "plus", "hash"] as const;
-export const AVATAR_COLORS = ["#a78bfa", "#60a5fa", "#fb927c", "#4ade80", "#fbbf24", "#f472b6"] as const;
-export type BlobAvatar = { version: 1; type: "blob"; shape: typeof AVATAR_SHAPES[number]; color: string };
 export function randomAvatar(): BlobAvatar {
-  return { version: 1, type: "blob", shape: AVATAR_SHAPES[Math.floor(Math.random() * AVATAR_SHAPES.length)]!, color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]! };
+  return {
+    version: 1,
+    type: "blob",
+    shape: AVATAR_SHAPES[Math.floor(Math.random() * AVATAR_SHAPES.length)]!,
+    color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!,
+    expression:
+      AVATAR_EXPRESSION_IDS[
+        Math.floor(Math.random() * AVATAR_EXPRESSION_IDS.length)
+      ]!,
+    motion: "calm",
+  };
 }
+
 export function parseAvatar(value: string | null | undefined): BlobAvatar | null {
   if (!value) return null;
   try {
     const v = JSON.parse(value);
-    if (v?.version === 1 && v.type === "blob" && AVATAR_SHAPES.includes(v.shape) && typeof v.color === "string" && /^#[0-9a-fA-F]{6}$/.test(v.color) && Object.keys(v).every(key => ["version", "type", "shape", "color"].includes(key))) return v;
-  } catch { /* Fall back to the stored emoji. */ }
+    if (
+      v?.version === 1 &&
+      v.type === "blob" &&
+      AVATAR_SHAPES.includes(v.shape) &&
+      typeof v.color === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(v.color) &&
+      (v.expression === undefined || AVATAR_EXPRESSION_IDS.includes(v.expression)) &&
+      (v.motion === undefined || AVATAR_MOTION_IDS.includes(v.motion)) &&
+      Object.keys(v).every((key) =>
+        ["version", "type", "shape", "color", "expression", "motion"].includes(
+          key,
+        ),
+      )
+    ) {
+      return v;
+    }
+  } catch {
+    /* Fall back to the stored emoji. */
+  }
   return null;
+}
+
+export interface BotDoc {
+  id: string;
+  botId: string;
+  filename: string;
+  content: string;
+  enabled: boolean;
+  updatedAt: number;
+}
+
+export interface BotSection {
+  id: string;
+  name: string;
+  sortOrder: number;
 }
 
 export interface Bot {
   id: string;
   name: string;
+  role: string;
   emoji: string;
   avatar?: BlobAvatar | null;
   instructions: string;
+  memory: string;
+  settings: Record<string, unknown>;
   providerId: string;
   model: string;
   reasoningLevel: ReasoningLevel | null;
   /** null = projectless chat in BB's personal project. */
   projectId: string | null;
+  /** null = composer auto-default; otherwise enrolled BB host id (defaulting to homelab). */
+  hostId: string | null;
+  sectionId: string | null;
+  sortOrder: number;
+  launchPreset: LaunchPreset | null;
+  cuaEnabled: boolean;
+  cuaSandboxMode: CuaSandboxMode;
+  cuaSandboxName: string | null;
+  cuaCpu: number;
+  cuaMemoryMb: number;
+  cuaBrowser: boolean;
   status: BotStatus;
   createdAt: number;
   updatedAt: number;
@@ -89,32 +160,15 @@ export function pickEmoji(): string {
   return EMOJIS[Math.floor(Math.random() * EMOJIS.length)]!;
 }
 
-/**
- * Trims and validates a user-entered emoji. The 16-character bound mirrors
- * the saveBot RPC schema (server.ts: `z.string().min(1).max(16)`) so the UI
- * can reject an out-of-range value locally instead of round-tripping to the
- * server just to have it bounce.
- */
 export function normalizeEmoji(input: string): string | null {
   const trimmed = input.trim();
   if (trimmed.length === 0 || trimmed.length > 16) return null;
   return trimmed;
 }
 
-/**
- * True when the trimmed value is exactly one user-perceived character
- * (grapheme cluster) — e.g. a single emoji, however many code points it's
- * built from ("🏴‍☠️", "👍🏽", "👩‍💻" all count as one). Used to auto-apply an
- * emoji inserted via the OS picker without requiring an explicit "Use" click.
- */
 export function isSingleEmoji(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed.length === 0) return false;
-  // Being one grapheme is not enough — "a" is one grapheme too, and auto-apply
-  // would turn the first letter someone types into the bot's icon. Require the
-  // cluster to actually be emoji: a pictographic character, a regional-indicator
-  // pair (flags), or a combining enclosing keycap ("1️⃣", which is not itself
-  // Extended_Pictographic).
   if (!/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u{20E3}/u.test(trimmed)) {
     return false;
   }
@@ -123,25 +177,20 @@ export function isSingleEmoji(value: string): boolean {
     const segments = [...segmenter.segment(trimmed)];
     return segments.length === 1;
   }
-  // Fallback heuristic when Intl.Segmenter is unavailable: count Unicode
-  // code points (not UTF-16 code units) as a rough grapheme-cluster count.
-  // This over-counts sequences joined by ZWJ/variation selectors/skin-tone
-  // modifiers, so it's a coarser approximation than Intl.Segmenter.
   return [...trimmed].length === 1;
 }
 
-/**
- * The human-readable hint naming how to open the OS emoji picker, given the
- * platform string and touch-capability the caller already read from
- * `navigator`. Pure — never reads globals itself, so it's trivial to test.
- */
 export function emojiPickerHint(input: {
   platform: string;
   isTouch: boolean;
 }): string {
   if (input.isTouch) return "Tap the emoji key on your keyboard";
   const platform = input.platform.toLowerCase();
-  if (platform.includes("mac") || platform.includes("iphone") || platform.includes("ipad")) {
+  if (
+    platform.includes("mac") ||
+    platform.includes("iphone") ||
+    platform.includes("ipad")
+  ) {
     return "Press ⌃⌘Space for your system emoji picker";
   }
   if (platform.includes("win")) {
@@ -150,7 +199,6 @@ export function emojiPickerHint(input: {
   return "Use your system emoji picker";
 }
 
-/** Stable non-cryptographic hash, used only to pick a display tint. */
 function hash(value: string): number {
   let result = 0;
   for (let index = 0; index < value.length; index += 1) {
@@ -159,13 +207,11 @@ function hash(value: string): number {
   return Math.abs(result);
 }
 
-/** Deterministic avatar tint classes for a bot id. */
 export function tintFor(botId: string): string {
   return TINTS[hash(botId) % TINTS.length]!;
 }
 
 export function newBotId(): string {
-  // The "bot_" prefix keeps ids from colliding with the "new" route word.
   return `bot_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
@@ -173,23 +219,18 @@ export function clampInstructions(instructions: string): string {
   return instructions.trim().slice(0, MAX_INSTRUCTIONS);
 }
 
-/** Single-line preview of a bot's instructions for list cards. */
 export function previewInstructions(instructions: string): string {
   const collapsed = instructions.replace(/\s+/g, " ").trim();
   return collapsed.length > 0 ? collapsed : "No instructions yet.";
 }
 
-/** The editor autosaves drafts with a blank name, so list cards need a fallback. */
-export function displayName(bot: Bot): string {
+export function displayName(bot: Pick<Bot, "name">): string {
   return bot.name.trim() || "Untitled bot";
 }
 
-/**
- * Human-readable reasons a draft can't be published yet; [] means it can.
- * Publish-time is where validation now lives — saveBot autosaves a
- * half-typed bot on every keystroke, so it can't require these fields.
- */
-export function draftBlockers(bot: Bot): string[] {
+export function draftBlockers(
+  bot: Pick<Bot, "name" | "providerId" | "model">,
+): string[] {
   const blockers: string[] = [];
   if (bot.name.trim().length === 0) blockers.push("a name");
   if (bot.providerId.length === 0) blockers.push("a provider");
@@ -197,11 +238,9 @@ export function draftBlockers(bot: Bot): string[] {
   return blockers;
 }
 
-/**
- * The persona block BB injects into every turn of a bot's threads. Kept under
- * INSTRUCTION_LIMIT by construction: MAX_INSTRUCTIONS plus this wrapper.
- */
-export function renderBotInstructions(bot: Bot): string {
+export function renderBotInstructions(
+  bot: Pick<Bot, "name" | "instructions">,
+): string {
   return [
     `# Custom bot: ${bot.name}`,
     "",
@@ -225,11 +264,6 @@ export type Route =
   | { view: "newChat"; botId: string }
   | { view: "chat"; botId: string; threadId: string };
 
-/**
- * Maps a navPanel subPath onto a view. Unknown shapes fall back to the list.
- * A second segment of "new" is the fresh-chat route rather than a thread id —
- * real thread ids are `thr_*`, so there's no collision.
- */
 export function parseRoute(subPath: string): Route {
   const segments = subPath.split("/").filter((segment) => segment.length > 0);
   if (segments.length === 0) return { view: "list" };
@@ -259,34 +293,39 @@ export function routeToSubPath(route: Route): string {
   }
 }
 
-/** A row as stored in SQLite (snake_case, integers for timestamps). */
 export interface BotRow {
   id: string;
   name: string;
+  role?: string | null;
   emoji: string;
   avatar_json?: string | null;
   instructions: string;
+  memory?: string | null;
+  settings_json?: string | null;
   provider_id: string;
   model: string;
   reasoning_level: string | null;
   project_id: string | null;
+  host_id?: string | null;
+  section_id?: string | null;
+  sort_order?: number | null;
+  launch_preset_json?: string | null;
+  cua_enabled?: number | null;
+  cua_sandbox_mode?: string | null;
+  cua_sandbox_name?: string | null;
+  cua_cpu?: number | null;
+  cua_memory_mb?: number | null;
+  cua_browser?: number | null;
   status: string;
   created_at: number;
   updated_at: number;
 }
 
-/** The subset of ChatSchema (server.ts) that sortChats needs to order a list. */
 export interface ChatSortable {
   pinnedAt: number | null;
   updatedAt: number;
 }
 
-/**
- * Orders a bot's active chats for the list: pinned chats first (most
- * recently pinned on top), then everything else by most-recently-updated.
- * Exported as a pure helper — separate from listChats's I/O — so the
- * ordering rule is unit-testable without spinning up a fake plugin host.
- */
 export function sortChats<T extends ChatSortable>(chats: readonly T[]): T[] {
   return [...chats].sort((a, b) => {
     const aPinned = a.pinnedAt !== null;
@@ -297,21 +336,49 @@ export function sortChats<T extends ChatSortable>(chats: readonly T[]): T[] {
   });
 }
 
+function parseSettingsObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    /* Fall back to empty settings object. */
+  }
+  return {};
+}
+
 export function rowToBot(row: BotRow): Bot {
   return {
     id: row.id,
     name: row.name,
+    role: row.role ?? "",
     emoji: row.emoji,
     avatar: parseAvatar(row.avatar_json),
     instructions: row.instructions,
+    memory: row.memory ?? "",
+    settings: parseSettingsObject(row.settings_json),
     providerId: row.provider_id,
     model: row.model,
-    // An empty stored value reads as unset rather than failing the saveBot
-    // RPC's non-empty reasoning level schema.
     reasoningLevel: row.reasoning_level ? row.reasoning_level : null,
     projectId: row.project_id,
-    // Any unexpected stored value reads as published rather than stranding
-    // a bot as an un-publishable draft.
+    hostId: row.host_id ?? null,
+    sectionId: row.section_id ?? null,
+    sortOrder: typeof row.sort_order === "number" ? row.sort_order : 0,
+    launchPreset: parseLaunchPreset(row.launch_preset_json),
+    cuaEnabled: Boolean(row.cua_enabled),
+    cuaSandboxMode: row.cua_sandbox_mode === "proto" ? "proto" : "dedicated",
+    cuaSandboxName: row.cua_sandbox_name ?? null,
+    cuaCpu:
+      typeof row.cua_cpu === "number" && row.cua_cpu > 0
+        ? row.cua_cpu
+        : DEFAULT_CUA_CPU,
+    cuaMemoryMb:
+      typeof row.cua_memory_mb === "number" && row.cua_memory_mb > 0
+        ? row.cua_memory_mb
+        : DEFAULT_CUA_MEMORY_MB,
+    cuaBrowser: Boolean(row.cua_browser),
     status: row.status === "draft" ? "draft" : "published",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
