@@ -13,6 +13,13 @@ import (
 	"strings"
 )
 
+// stdinLimitBytes bounds stdin for every subcommand. It is a var so
+// tests can shrink it. Oversize input is a domain error (exit 1,
+// {"error":...}) raised in run() before dispatch, so no partial stdout
+// is ever produced for a batch. The shim enforces the same bound
+// before spawning.
+var stdinLimitBytes int64 = 16 * 1024 * 1024
+
 type domainError struct{ msg string }
 
 func (e *domainError) Error() string { return e.msg }
@@ -22,6 +29,11 @@ func derr(format string, args ...any) error {
 }
 
 func run(cmd string, in []byte) ([]byte, int) {
+	if int64(len(in)) > stdinLimitBytes {
+		return marshalJSONNoEscape(map[string]string{
+			"error": fmt.Sprintf("stdin exceeds %d byte limit", stdinLimitBytes),
+		}), 1
+	}
 	out, err := dispatch(cmd, in)
 	if err != nil {
 		if de, ok := err.(*domainError); ok {
@@ -131,6 +143,22 @@ func dispatch(cmd string, in []byte) ([]byte, error) {
 			return nil, err
 		}
 		return emit(rowToBot(i.Row))
+	case "row-to-bot-batch":
+		// Bare JSON array of DB rows on stdin, bare JSON array of
+		// rowToBot results in input order on stdout. Each element goes
+		// through the same rowToBot as the single case, so per-row
+		// semantics (including never throwing on weird rows) are
+		// identical. Malformed top-level input fails the whole batch
+		// (exit 2); the shim then falls back to TypeScript for all rows.
+		var rows []map[string]json.RawMessage
+		if err := dec(in, &rows); err != nil {
+			return nil, err
+		}
+		bots := make([]Bot, 0, len(rows))
+		for _, row := range rows {
+			bots = append(bots, rowToBot(row))
+		}
+		return emit(bots)
 	case "sort-chats":
 		var i struct {
 			Chats []json.RawMessage `json:"chats"`
@@ -348,7 +376,7 @@ var usage = "usage: bots-core <subcommand>  (JSON on stdin, JSON on stdout)\n" +
 var commandNames = []string{
 	"parse-route", "route-to-sub-path", "draft-blockers", "display-name",
 	"clamp-instructions", "preview-instructions", "render-bot-instructions",
-	"parse-avatar", "row-to-bot", "sort-chats", "tint-for", "normalize-emoji",
+	"parse-avatar", "row-to-bot", "row-to-bot-batch", "sort-chats", "tint-for", "normalize-emoji",
 	"is-single-emoji", "emoji-picker-hint", "parse-launch-preset",
 	"empty-launch-preset", "build-default-environment", "launch-composer-seeds",
 	"build-agent-instructions", "sha256", "validate-memory", "memory-facts",
@@ -361,7 +389,7 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	in, err := io.ReadAll(os.Stdin)
+	in, err := io.ReadAll(io.LimitReader(os.Stdin, stdinLimitBytes+1))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "read stdin:", err)
 		os.Exit(2)

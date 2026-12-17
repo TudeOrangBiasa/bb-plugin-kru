@@ -44,7 +44,7 @@ import {
   resolveSandboxName,
   type CuaClient,
 } from "./lib/cua.js";
-import { rowToBotGoCore, sortChatsGoCore } from "./lib/gocore.js";
+import { rowToBotBatch, sortChatsGoCore } from "./lib/gocore.js";
 import {
   DOC_MAX_CHARS,
   isMemoryFilename,
@@ -142,10 +142,10 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
   });
 
   /**
-   * One Go-core fallback warning per plugin load, never per call: the
-   * startup cache fill converts one row per bot, and a missing binary
-   * would otherwise warn once per row. The TypeScript twins in
-   * `bots.ts` then serve every read until reload.
+   * One Go-core fallback warning per plugin load, never per call. The
+   * shim circuit breaker (`lib/gocore.ts`) also stops spawning after
+   * the first failure; the TypeScript twins in `bots.ts` then serve
+   * every read until reload.
    */
   let goCoreWarned = false;
   function warnGoCoreOnce(cause: unknown): void {
@@ -162,15 +162,15 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     return liveSettings.goCore !== false;
   }
 
-  async function rowToBotWithFallback(row: BotRow): Promise<Bot> {
+  async function rowsToBotsWithFallback(rows: BotRow[]): Promise<Bot[]> {
     if (goCoreEnabled()) {
       try {
-        return await rowToBotGoCore(row);
+        return await rowToBotBatch(rows);
       } catch (cause) {
         warnGoCoreOnce(cause);
       }
     }
-    return rowToBot(row);
+    return rows.map((row) => rowToBot(row));
   }
 
   async function sortChatsWithFallback<T extends ChatSortable>(
@@ -278,8 +278,10 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
   const botRows = db
     .prepare("SELECT * FROM bots ORDER BY sort_order ASC, updated_at DESC")
     .all() as BotRow[];
-  for (const row of botRows) {
-    botsById.set(row.id, await rowToBotWithFallback(row));
+  const convertedBots =
+    botRows.length === 0 ? [] : await rowsToBotsWithFallback(botRows);
+  for (const [index, row] of botRows.entries()) {
+    botsById.set(row.id, convertedBots[index]!);
   }
   for (const row of db
     .prepare("SELECT thread_id, bot_id FROM bot_threads")

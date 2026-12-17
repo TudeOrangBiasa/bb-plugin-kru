@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -95,6 +96,72 @@ func TestUnknownCommand(t *testing.T) {
 	_, code := run("nope", []byte("{}"))
 	if code != 2 {
 		t.Fatalf("code=%d want 2", code)
+	}
+}
+
+func TestRowToBotBatchOrderAndEmpty(t *testing.T) {
+	in := []byte(`[{"id":"b2","name":"Two","emoji":"x","instructions":"","provider_id":"p","model":"m","status":"published","created_at":22,"updated_at":23},{"id":"b1","name":"One","emoji":"y","instructions":"","provider_id":"p","model":"m","status":"draft","created_at":11,"updated_at":12}]`)
+	out, code := run("row-to-bot-batch", in)
+	if code != 0 {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	var bots []struct {
+		ID        string  `json:"id"`
+		CreatedAt float64 `json:"createdAt"`
+	}
+	if err := json.Unmarshal(out, &bots); err != nil {
+		t.Fatalf("decode batch out: %v (%s)", err, out)
+	}
+	if len(bots) != 2 || bots[0].ID != "b2" || bots[0].CreatedAt != 22 || bots[1].ID != "b1" || bots[1].CreatedAt != 11 {
+		t.Fatalf("batch order/content wrong: %s", out)
+	}
+	// Batch of one weird row mirrors single rowToBot: no throw, defaults.
+	out, code = run("row-to-bot-batch", []byte(`[{}]`))
+	if code != 0 {
+		t.Fatalf("weird row batch code=%d out=%s", code, out)
+	}
+	var weird []map[string]any
+	if err := json.Unmarshal(out, &weird); err != nil || len(weird) != 1 {
+		t.Fatalf("weird row batch out=%s err=%v", out, err)
+	}
+	out, code = run("row-to-bot-batch", []byte(`[]`))
+	if code != 0 || string(out) != `[]` {
+		t.Fatalf("empty batch code=%d out=%s", code, out)
+	}
+	// Malformed top level fails the whole batch.
+	if _, code := run("row-to-bot-batch", []byte(`{"rows":[]}`)); code != 2 {
+		t.Fatalf("wrapped batch code=%d want 2", code)
+	}
+}
+
+func TestStdinLimit(t *testing.T) {
+	old := stdinLimitBytes
+	stdinLimitBytes = 16
+	defer func() { stdinLimitBytes = old }()
+	for _, tc := range []struct {
+		cmd string
+		in  string
+	}{
+		{"row-to-bot-batch", `[{"id":"0123456789"}]`},
+		{"row-to-bot", `{"row":{"id":"0123456789abcdef"}}`},
+		{"sort-chats", `{"chats":[{"x":"0123456789"}]}`},
+	} {
+		out, code := run(tc.cmd, []byte(tc.in))
+		if code != 1 {
+			t.Fatalf("%s oversize code=%d want 1 out=%s", tc.cmd, code, out)
+		}
+		var obj map[string]string
+		if err := json.Unmarshal(out, &obj); err != nil || !strings.Contains(obj["error"], "stdin exceeds") {
+			t.Fatalf("%s oversize out=%s want domain error shape", tc.cmd, out)
+		}
+		if strings.HasPrefix(string(out), "[") {
+			t.Fatalf("%s oversize produced partial batch stdout: %s", tc.cmd, out)
+		}
+	}
+	// Input at exactly the limit is accepted (subject to decode).
+	stdinLimitBytes = int64(len(`{"subPath":"bot_1/thr_9"}`))
+	if _, code := run("parse-route", []byte(`{"subPath":"bot_1/thr_9"}`)); code != 0 {
+		t.Fatalf("at-limit parse-route code=%d want 0", code)
 	}
 }
 
