@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
 import type { BbPluginApi, PluginCliContext } from "@get-bb/plugin-sdk";
 import type { Bot } from "../bots.js";
+import type { BotPatch, ReasoningLevelValue } from "../contract.js";
 import { shellQuote } from "./cua.js";
 
 const MESSAGE_MAX_CHARS = 12000;
 const printable = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 
 const USAGE = `bb bots list [--json] [--limit 1-100] [--offset N]
+bb bots create --name <name> [--role <role>] [--instructions <text> | --instructions-file <path>] [--memory <text>] [--provider <id>] [--model <model>] [--reasoning <low|medium|high|xhigh|max|none>] [--project <id|none>] [--host <host-id-or-name|auto>] [--cua <on|off>] [--emoji <emoji>] [--draft] [--json]
+bb bots update <bot-id-or-exact-name> [--name <name>] [--role <role>] [--instructions <text> | --instructions-file <path>] [--memory <text>] [--provider <id>] [--model <model>] [--reasoning <low|medium|high|xhigh|max|none>] [--project <id|none>] [--host <host-id-or-name|auto>] [--cua <on|off>] [--emoji <emoji>] [--publish] [--json]
 bb bots message <bot-id-or-exact-name> <message> [--thread <conversation-id>] [--json]
 
 Messages go to the bot's most recent active conversation by default and queue while busy.`;
@@ -134,21 +138,129 @@ export async function sendBotCoordinationMessage(input: {
   };
 }
 
+type CliHost = { id: string; name: string };
+
+async function resolveHostArg(
+  raw: string,
+  listHosts: () => Promise<CliHost[]>,
+): Promise<string | null> {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "auto" || trimmed === "none") return null;
+  const hosts = await listHosts();
+  const byId = hosts.find((h) => h.id === trimmed);
+  if (byId) return byId.id;
+  const lower = trimmed.toLowerCase();
+  const exactName = hosts.filter((h) => h.name.toLowerCase() === lower);
+  if (exactName.length === 1) return exactName[0]!.id;
+  const partial = hosts.filter((h) => h.name.toLowerCase().includes(lower));
+  if (partial.length === 1) return partial[0]!.id;
+  if (partial.length > 1) {
+    throw new Error(`Ambiguous host '${raw}'. Use an exact host ID.`);
+  }
+  throw new Error(`Host '${raw}' not found.`);
+}
+
+async function parseBotMutationArgs(
+  argv: string[],
+  listHosts: () => Promise<CliHost[]>,
+  allowDraftFlag: boolean,
+) {
+  let json = false;
+  let draft = false;
+  let publish = false;
+  const patch: BotPatch = {};
+  const pos: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--help") return { help: true as const };
+    if (arg === "--") {
+      pos.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith("--")) {
+      pos.push(arg);
+      continue;
+    }
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (allowDraftFlag && arg === "--draft") {
+      draft = true;
+      continue;
+    }
+    if (!allowDraftFlag && arg === "--publish") {
+      publish = true;
+      continue;
+    }
+    const val = argv[++i];
+    if (val === undefined) throw new Error(`Missing value for ${arg}`);
+    if (arg === "--name") patch.name = val;
+    else if (arg === "--role") patch.role = val;
+    else if (arg === "--emoji") patch.emoji = val;
+    else if (arg === "--instructions") patch.instructions = val;
+    else if (arg === "--instructions-file") patch.instructions = readFileSync(val, "utf8");
+    else if (arg === "--memory") patch.memory = val;
+    else if (arg === "--provider") patch.providerId = val;
+    else if (arg === "--model") patch.model = val;
+    else if (arg === "--reasoning") {
+      patch.reasoningLevel = val === "none" ? null : (val as ReasoningLevelValue);
+    } else if (arg === "--project") {
+      patch.projectId = val === "none" ? null : val;
+    } else if (arg === "--host") {
+      patch.hostId = await resolveHostArg(val, listHosts);
+    } else if (arg === "--cua") {
+      const normalized = val.trim().toLowerCase();
+      if (normalized === "on" || normalized === "true") patch.cuaEnabled = true;
+      else if (normalized === "off" || normalized === "false") patch.cuaEnabled = false;
+      else throw new Error(`Invalid --cua value: ${val} (use on or off)`);
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+  return { help: false as const, json, draft, publish, patch, pos };
+}
+
 export function registerBotsCli(input: {
   bb: BbPluginApi;
   listBots: () => Bot[];
+  listHosts: () => Promise<CliHost[]>;
+  createBot: () => Promise<{ botId: string }>;
+  saveBot: (args: { botId: string; patch: BotPatch }) => Promise<{ ok: boolean }>;
+  publishBot: (args: { botId: string }) => { ok: boolean };
   resolveOwner: (threadId: string) => string | null;
   findTargetThreadId: (botId: string) => Promise<string | null>;
 }) {
-  const { bb, listBots, resolveOwner, findTargetThreadId } = input;
+  const {
+    bb,
+    listBots,
+    listHosts,
+    createBot,
+    saveBot,
+    publishBot,
+    resolveOwner,
+    findTargetThreadId,
+  } = input;
   bb.cli.register({
     name: "bots",
-    summary: "List bots and send asynchronous coordination messages between bots",
+    summary: "Create, update, list, and send coordination messages between bots",
     commands: [
       {
         name: "list",
         summary: "List bot IDs, names, roles, machines, CUA status, and active thread",
         usage: "bb bots list [--json] [--limit 1-100] [--offset N]",
+      },
+      {
+        name: "create",
+        summary: "Create (and optionally publish) a bot from the CLI",
+        usage:
+          "bb bots create --name <name> [--role <role>] [--instructions <text> | --instructions-file <path>] [--provider <id>] [--model <model>] [--host <id-or-name|auto>] [--cua <on|off>] [--draft] [--json]",
+      },
+      {
+        name: "update",
+        summary: "Update an existing bot's fields and optionally publish it",
+        usage:
+          "bb bots update <bot-id-or-exact-name> [--name <name>] [--role <role>] [--instructions <text> | --instructions-file <path>] [--provider <id>] [--model <model>] [--host <id-or-name|auto>] [--cua <on|off>] [--publish] [--json]",
       },
       {
         name: "message",
@@ -163,8 +275,50 @@ export function registerBotsCli(input: {
           return { exitCode: 0, stdout: USAGE };
         }
         const cmd = argv[0];
-        if (cmd !== "list" && cmd !== "message") {
+        if (cmd !== "list" && cmd !== "message" && cmd !== "create" && cmd !== "update") {
           return { exitCode: 1, stderr: `Unknown command: ${cmd}\n${USAGE}` };
+        }
+        if (cmd === "create") {
+          const parsed = await parseBotMutationArgs(argv, listHosts, true);
+          if (parsed.help) return { exitCode: 0, stdout: USAGE };
+          if (!parsed.patch.name?.trim()) {
+            return { exitCode: 1, stderr: "--name is required" };
+          }
+          if (parsed.patch.cuaEnabled === undefined) {
+            parsed.patch.cuaEnabled = false;
+          }
+          const { botId } = await createBot();
+          await saveBot({ botId, patch: parsed.patch });
+          const canPublish = Boolean(
+            !parsed.draft && parsed.patch.providerId?.trim() && parsed.patch.model?.trim(),
+          );
+          if (canPublish) publishBot({ botId });
+          const created = listBots().find((b) => b.id === botId);
+          return {
+            exitCode: 0,
+            stdout: parsed.json
+              ? JSON.stringify({ bot: created })
+              : `${created?.status === "published" ? "Created and published" : "Created draft"} ${printable(created?.name || botId)} (${botId}).`,
+          };
+        }
+        if (cmd === "update") {
+          const parsed = await parseBotMutationArgs(argv, listHosts, false);
+          if (parsed.help) return { exitCode: 0, stdout: USAGE };
+          if (parsed.pos.length !== 1) {
+            return { exitCode: 1, stderr: "Supply <bot-id-or-exact-name>" };
+          }
+          const target = resolveBotRecipient(listBots(), parsed.pos[0]!);
+          if (Object.keys(parsed.patch).length > 0) {
+            await saveBot({ botId: target.id, patch: parsed.patch });
+          }
+          if (parsed.publish) publishBot({ botId: target.id });
+          const updated = listBots().find((b) => b.id === target.id);
+          return {
+            exitCode: 0,
+            stdout: parsed.json
+              ? JSON.stringify({ bot: updated })
+              : `Updated ${printable(updated?.name || target.id)} (${target.id}) [${updated?.status}].`,
+          };
         }
         let json = false;
         let limit = 50;

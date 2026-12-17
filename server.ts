@@ -22,7 +22,7 @@ import {
   type BotRow,
   type BotSection,
 } from "./bots.js";
-import { rpcContract } from "./contract.js";
+import { rpcContract, type BotPatch } from "./contract.js";
 import {
   BOT_STATE_GUIDANCE,
   buildBotAgentInstructions,
@@ -984,31 +984,7 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     },
   });
 
-  registerBotsCli({
-    bb,
-    listBots: orderedBots,
-    resolveOwner: (threadId) => ownerSync({ id: threadId }),
-    findTargetThreadId: findBotTargetThreadId,
-  });
-
-  registerBotMentions(
-    bb,
-    orderedBots,
-    (botId) => botsById.get(botId),
-  );
-
-  bb.rpc.register(rpcContract, {
-    listBots: () => ({
-      bots: orderedBots(),
-      sections: orderedSections(),
-    }),
-
-    getBot: ({ botId }) => ({
-      bot: botsById.get(botId) ?? null,
-      docs: docsFor(botId),
-    }),
-
-    createBot: async () => {
+  const createBotHandler = async () => {
       const now = Date.now();
       const hosts = await listHostsSafe();
       const defaultHostId = pickDefaultHostId(hosts);
@@ -1079,9 +1055,9 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
       mirrorBot(bot.id);
       announce();
       return { botId: bot.id };
-    },
+  };
 
-    saveBot: async ({ botId, patch }) => {
+  const saveBotHandler = async ({ botId, patch }: { botId: string; patch: BotPatch }) => {
       const existing = readBot(botId);
       if (patch.hostId !== undefined && patch.hostId !== null) {
         const hosts = await listHostsSafe();
@@ -1143,9 +1119,9 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
       };
       persistBotFields(bot);
       return { ok: true };
-    },
+  };
 
-    publishBot: ({ botId }) => {
+  const publishBotHandler = ({ botId }: { botId: string }) => {
       const existing = readBot(botId);
       if (existing.status === "published") return { ok: true };
       const blockers = draftBlockers(existing);
@@ -1165,8 +1141,41 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
       botsById.set(bot.id, bot);
       announce();
       return { ok: true };
-    },
+    };
 
+
+
+  registerBotsCli({
+    bb,
+    listBots: orderedBots,
+    listHosts: listHostsSafe,
+    createBot: createBotHandler,
+    saveBot: saveBotHandler,
+    publishBot: publishBotHandler,
+    resolveOwner: (threadId) => ownerSync({ id: threadId }),
+    findTargetThreadId: findBotTargetThreadId,
+  });
+
+  registerBotMentions(
+    bb,
+    orderedBots,
+    (botId) => botsById.get(botId),
+  );
+
+  bb.rpc.register(rpcContract, {
+    listBots: () => ({
+      bots: orderedBots(),
+      sections: orderedSections(),
+    }),
+
+    getBot: ({ botId }) => ({
+      bot: botsById.get(botId) ?? null,
+      docs: docsFor(botId),
+    }),
+
+    createBot: createBotHandler,
+    saveBot: saveBotHandler,
+    publishBot: publishBotHandler,
     deleteBot: ({ botId }) => {
       db.prepare("DELETE FROM bot_threads WHERE bot_id = ?").run(botId);
       db.prepare("DELETE FROM bot_docs WHERE bot_id = ?").run(botId);

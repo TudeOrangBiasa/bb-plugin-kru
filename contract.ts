@@ -507,3 +507,6 @@ export const rpcContract = defineRpcContract({
     }),
   },
 });
+
+export type BotPatch = z.infer<typeof BotPatchSchema>;
+export type ReasoningLevelValue = z.infer<typeof ReasoningLevel>;
