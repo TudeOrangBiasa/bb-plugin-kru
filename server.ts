@@ -19,6 +19,7 @@ import {
   sortChats,
   type Bot,
   type BotDoc,
+  type ChatSortable,
   type BotRow,
   type BotSection,
 } from "./bots.js";
@@ -43,6 +44,7 @@ import {
   resolveSandboxName,
   type CuaClient,
 } from "./lib/cua.js";
+import { rowToBotGoCore, sortChatsGoCore } from "./lib/gocore.js";
 import {
   DOC_MAX_CHARS,
   isMemoryFilename,
@@ -121,6 +123,11 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
         "New bots automatically select the enrolled machine matching this name (default: homelab).",
       default: "homelab",
     },
+    goCore: {
+      type: "boolean",
+      label: "Use the bundled Go core for bot row conversion and chat sorting",
+      default: true,
+    },
   });
 
   let liveSettings = await settingsHandle.get().catch(() => ({
@@ -128,10 +135,56 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     cuaMinHeadroomMb: DEFAULT_CUA_MIN_HEADROOM_MB,
     cuaSshTarget: "homelab-lan",
     defaultMachineName: "homelab",
+    goCore: true,
   }));
   settingsHandle.onChange((next) => {
     liveSettings = next;
   });
+
+  /**
+   * One Go-core fallback warning per plugin load, never per call: the
+   * startup cache fill converts one row per bot, and a missing binary
+   * would otherwise warn once per row. The TypeScript twins in
+   * `bots.ts` then serve every read until reload.
+   */
+  let goCoreWarned = false;
+  function warnGoCoreOnce(cause: unknown): void {
+    if (goCoreWarned) return;
+    goCoreWarned = true;
+    bb.log.warn(
+      `bots go core unavailable, using the TypeScript core: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+    );
+  }
+
+  function goCoreEnabled(): boolean {
+    return liveSettings.goCore !== false;
+  }
+
+  async function rowToBotWithFallback(row: BotRow): Promise<Bot> {
+    if (goCoreEnabled()) {
+      try {
+        return await rowToBotGoCore(row);
+      } catch (cause) {
+        warnGoCoreOnce(cause);
+      }
+    }
+    return rowToBot(row);
+  }
+
+  async function sortChatsWithFallback<T extends ChatSortable>(
+    chats: readonly T[],
+  ): Promise<T[]> {
+    if (goCoreEnabled()) {
+      try {
+        return await sortChatsGoCore(chats);
+      } catch (cause) {
+        warnGoCoreOnce(cause);
+      }
+    }
+    return sortChats(chats);
+  }
 
   const cua =
     deps?.cuaClient ??
@@ -222,10 +275,11 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
   const sectionsById = new Map<string, BotSection>();
   const hostNameCache = new Map<string, string>();
 
-  for (const row of db
+  const botRows = db
     .prepare("SELECT * FROM bots ORDER BY sort_order ASC, updated_at DESC")
-    .all() as BotRow[]) {
-    botsById.set(row.id, rowToBot(row));
+    .all() as BotRow[];
+  for (const row of botRows) {
+    botsById.set(row.id, await rowToBotWithFallback(row));
   }
   for (const row of db
     .prepare("SELECT thread_id, bot_id FROM bot_threads")
@@ -1217,7 +1271,7 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
         archivedAt: thread.archivedAt,
       });
       return {
-        chats: sortChats(
+        chats: await sortChatsWithFallback(
           activeThreads.filter((thread) => mine.has(thread.id)).map(toChat),
         ),
         archivedChats: archivedThreads
