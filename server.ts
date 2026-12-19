@@ -46,6 +46,10 @@ import {
 } from "./lib/cua.js";
 import { rowToBotBatch, sortChatsGoCore } from "./lib/gocore.js";
 import {
+  createThreadLifecycle,
+  THREAD_LIFECYCLE_MIGRATION,
+} from "./lib/thread-lifecycle-store.js";
+import {
   DOC_MAX_CHARS,
   isMemoryFilename,
   isSettingsFilename,
@@ -261,7 +265,10 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
        thread_id  TEXT PRIMARY KEY,
        updated_at INTEGER NOT NULL
      )`,
+    THREAD_LIFECYCLE_MIGRATION,
   ]);
+
+  const threadLifecycle = createThreadLifecycle(bb, db);
 
   const stateRootDir =
     typeof db.name === "string" && isAbsolute(db.name)
@@ -1802,6 +1809,8 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
       });
       return await cua.execInSandbox(sandboxName, command, 60);
     },
+
+    ...threadLifecycle,
   });
 
   bb.events.on("thread.deleted", ({ thread }) => {

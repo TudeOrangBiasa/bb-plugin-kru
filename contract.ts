@@ -506,6 +506,40 @@ export const rpcContract = defineRpcContract({
       output: z.string(),
     }),
   },
+  listLifecycle: {
+    input: z.object({}).strict(),
+    output: z.object({
+      rows: z.array(
+        z.object({
+          threadId: z.string(),
+          settledAt: z.number().nullable(),
+          snoozedUntil: z.number().nullable(),
+          snoozedAt: z.number().nullable(),
+        }),
+      ),
+    }),
+  },
+  settle: {
+    input: z.object({ threadId: z.string().trim().min(1) }).strict(),
+    output: z.object({ ok: z.boolean() }),
+  },
+  unsettle: {
+    input: z.object({ threadId: z.string().trim().min(1) }).strict(),
+    output: z.object({ ok: z.boolean() }),
+  },
+  snooze: {
+    input: z
+      .object({
+        threadId: z.string().trim().min(1),
+        snoozedUntil: z.number().int().positive(),
+      })
+      .strict(),
+    output: z.object({ ok: z.boolean() }),
+  },
+  unsnooze: {
+    input: z.object({ threadId: z.string().trim().min(1) }).strict(),
+    output: z.object({ ok: z.boolean() }),
+  },
 });
 
 export type BotPatch = z.infer<typeof BotPatchSchema>;

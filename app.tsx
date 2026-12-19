@@ -1,5 +1,11 @@
 // bb-plugin-bots — frontend entry.
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import {
   definePluginApp,
   experimental_THREAD_INFO_ROW_GROUPS,
@@ -12,6 +18,11 @@ import { BotChatView } from "@/components/BotChatView";
 import { BotEditor } from "@/components/BotEditor";
 import { BotHome } from "@/components/BotHome";
 import { BotRail } from "@/components/BotRail";
+import { Button } from "@/components/ui/button";
+import { ParentChip } from "@/components/sidebar/ParentChip";
+import { SubagentsChip } from "@/components/sidebar/SubagentsChip";
+import { ThreadInbox } from "@/components/sidebar/ThreadInbox";
+import { useBotsRpc, useQuery } from "@/components/use-query";
 import {
   threadBotActionRegistration,
   ThreadBotInfoRow,
@@ -21,7 +32,6 @@ import { PANEL_PATH } from "@/components/panel-path";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@/components/ui/coarse-pointer-sizing";
 import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 import { Icon } from "@/components/ui/icon";
-import { useBotsRpc } from "@/components/use-query";
 
 function DocumentPane({
   onBack,
@@ -47,6 +57,86 @@ function DocumentPane({
       <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">
         <div className="mx-auto w-full max-w-3xl">{children}</div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Root route of the Bots panel. On desktop the Bots box lives in the Home
+ * sidebar, so landing here opens the most recent published bot; with no bots
+ * it offers the one action that matters.
+ */
+function BotsRoot() {
+  const rpc = useBotsRpc();
+  const navigate = useBbNavigate();
+  const { data, error } = useQuery(
+    () => rpc.call("listRail", null),
+    "panel-root",
+  );
+  const [creating, setCreating] = useState(false);
+  const redirected = useRef(false);
+
+  useEffect(() => {
+    if (!data || redirected.current) return;
+    const first =
+      data.bots.find((bot) => bot.status === "published") ?? data.bots[0];
+    if (!first) return;
+    redirected.current = true;
+    navigate.toPluginPanel(PANEL_PATH, { subPath: first.id, replace: true });
+  }, [data, navigate]);
+
+  async function createBot() {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const created = await rpc.call("createBot", null);
+      navigate.toPluginPanel(PANEL_PATH, {
+        subPath: `${created.botId}/edit`,
+      });
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  if (error !== null) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">
+        {error}
+      </div>
+    );
+  }
+  if (data === null) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+        Loading bots…
+      </div>
+    );
+  }
+  if (data.bots.length > 0) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+        Opening Bots…
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+      <p className="text-sm font-medium">No bots yet</p>
+      <p className="max-w-xs text-xs text-muted-foreground">
+        Create a bot to give it its own SOUL, model, and chat history. It shows
+        up in the Bots box in your Home sidebar.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        className="mt-1"
+        disabled={creating}
+        onClick={() => void createBot()}
+      >
+        {creating ? "Creating…" : "New bot"}
+      </Button>
     </div>
   );
 }
@@ -85,13 +175,7 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
   let content: ReactNode;
   switch (route.view) {
     case "list":
-      content = (
-        <DocumentPane>
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            Pick a bot to get started.
-          </p>
-        </DocumentPane>
-      );
+      content = <BotsRoot />;
       break;
     case "new":
       content = (
@@ -136,15 +220,7 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
     );
   }
 
-  return (
-    <div className="flex h-full min-h-0">
-      <BotRail
-        selectedBotId={selectedBotId}
-        selectedThreadId={route.view === "chat" ? route.threadId : null}
-      />
-      <div className="min-h-0 flex-1">{content}</div>
-    </div>
-  );
+  return <div className="h-full min-h-0">{content}</div>;
 }
 
 export default definePluginApp((app) => {
@@ -154,6 +230,37 @@ export default definePluginApp((app) => {
     icon: "Bot",
     path: PANEL_PATH,
     component: BotsPanel,
+  });
+  app.slots.experimental_threadList({
+    id: "inbox",
+    title: "T3 Inbox × Bots",
+    description:
+      "A collapsible Bots box docked above a calm, static-order thread inbox.",
+    component: ThreadInbox,
+  });
+  // The legacy header-action slot is still live in the bb app runtime (the
+  // T3 sidebar used it) but no longer declared in the published app types.
+  // Register through a narrow cast so the chips keep working.
+  const legacySlots = app.slots as unknown as {
+    experimental_threadHeaderAction?: (registration: {
+      id: string;
+      title: string;
+      component: ComponentType<
+        import("@/components/sidebar/types").ThreadHeaderActionProps
+      >;
+    }) => void;
+  };
+  // Registered first so the parent chip sits on the left of the children
+  // chip: the header then reads up (parent) then down (children).
+  legacySlots.experimental_threadHeaderAction?.({
+    id: "parent",
+    title: "Parent thread",
+    component: ParentChip,
+  });
+  legacySlots.experimental_threadHeaderAction?.({
+    id: "children",
+    title: "Child threads",
+    component: SubagentsChip,
   });
   app.slots.experimental_threadAction(threadBotActionRegistration);
   app.slots.experimental_threadInfoRow({

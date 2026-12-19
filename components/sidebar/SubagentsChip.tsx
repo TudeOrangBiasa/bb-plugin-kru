@@ -1,0 +1,131 @@
+import { useState } from "react";
+import {
+  experimental_useSidebarThreads as useSidebarThreads,
+  type PluginSidebarThread,
+} from "@get-bb/plugin-sdk/app";
+import type { ThreadHeaderActionProps } from "./types";
+import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
+import { Disc } from "./Disc";
+import { StatusGlyph } from "./StatusGlyph";
+import { childrenOf, threadDisplayTitle } from "./inbox";
+import { useSidebarThreadActions } from "./sidebar-actions";
+
+const MAX_DISCS = 3;
+
+/**
+ * The home for child threads the flat inbox hides: a chip in the thread header
+ * that opens the list of this thread's children.
+ */
+export function SubagentsChip({
+  threadId,
+  isCompactViewport,
+}: ThreadHeaderActionProps) {
+  const { threads } = useSidebarThreads();
+  const actions = useSidebarThreadActions();
+  const [open, setOpen] = useState(false);
+
+  const children = childrenOf(threads, threadId);
+  if (children.length === 0) return null;
+
+  const needsYou = children.some((child) => child.hasPendingInteraction);
+  const label = needsYou ? "Needs you" : `${children.length} children`;
+
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${children.length} child threads`}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          "flex h-7 items-center gap-1.5 rounded-full border border-border px-2 text-2xs text-muted-foreground transition-colors",
+          "hover:bg-accent hover:text-foreground",
+          open && "bg-accent text-foreground",
+        )}
+      >
+        <DiscCluster threads={children} />
+        {isCompactViewport ? null : <span className="truncate">{label}</span>}
+      </button>
+      {open ? (
+        <>
+          <span
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
+            aria-hidden
+          />
+          <div
+            role="menu"
+            aria-label="Child threads"
+            className="absolute right-0 top-9 z-50 w-80 overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+          >
+            <div className="flex items-center gap-2 px-3 pb-1 pt-2.5">
+              <span className="text-xs font-semibold">Children</span>
+              <span className="ml-auto text-2xs text-muted-foreground">
+                {children.length}
+              </span>
+            </div>
+            <ul className="flex flex-col gap-px p-1.5 pt-0.5">
+              {children.map((child) => (
+                <Row
+                  key={child.id}
+                  thread={child}
+                  onOpen={() => {
+                    setOpen(false);
+                    actions.open(child.id);
+                  }}
+                />
+              ))}
+            </ul>
+          </div>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function Row({
+  thread,
+  onOpen,
+}: {
+  thread: PluginSidebarThread;
+  onOpen: () => void;
+}) {
+  return (
+    <li className="list-none">
+      <button
+        type="button"
+        role="menuitem"
+        onClick={onOpen}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+      >
+        <Disc thread={thread} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-xs">{threadDisplayTitle(thread)}</span>
+          <span className="truncate text-2xs text-muted-foreground">
+            {thread.originKind ?? "thread"}
+          </span>
+        </span>
+        <StatusGlyph indicator={thread.indicator} label={thread.indicatorLabel} />
+      </button>
+    </li>
+  );
+}
+
+function DiscCluster({ threads }: { threads: readonly PluginSidebarThread[] }) {
+  const shown = threads.slice(0, MAX_DISCS);
+  return (
+    <span className="flex shrink-0 items-center" aria-hidden>
+      {shown.map((thread, index) => (
+        <span key={thread.id} className={cn(index > 0 && "-ml-1.5")}>
+          <Disc thread={thread} />
+        </span>
+      ))}
+      {threads.length > MAX_DISCS ? (
+        <span className="-ml-1.5">
+          <Disc thread={null} />
+        </span>
+      ) : null}
+    </span>
+  );
+}

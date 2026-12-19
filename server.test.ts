@@ -1073,3 +1073,84 @@ describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () =>
     ).rejects.toThrow("Refusing to delete the shared baseline 'proto' sandbox");
   });
 });
+
+describe("thread lifecycle (merged T3 sidebar shelves)", () => {
+  it("settles, snoozes, clears, and deletes lifecycle rows", async () => {
+    const before = (await host.harness.behavior.callRpc(
+      "listLifecycle",
+      {},
+    )) as { rows: unknown[] };
+    expect(before.rows).toEqual([]);
+
+    await host.harness.behavior.callRpc("settle", { threadId: "thr_a" });
+    let rows = (
+      (await host.harness.behavior.callRpc("listLifecycle", {})) as {
+        rows: Array<{
+          threadId: string;
+          settledAt: number | null;
+          snoozedUntil: number | null;
+          snoozedAt: number | null;
+        }>;
+      }
+    ).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      threadId: "thr_a",
+      snoozedUntil: null,
+      snoozedAt: null,
+    });
+    expect(typeof rows[0]!.settledAt).toBe("number");
+
+    const until = Date.now() + 3_600_000;
+    await host.harness.behavior.callRpc("snooze", {
+      threadId: "thr_a",
+      snoozedUntil: until,
+    });
+    rows = (
+      (await host.harness.behavior.callRpc("listLifecycle", {})) as {
+        rows: typeof rows;
+      }
+    ).rows;
+    expect(rows[0]).toMatchObject({
+      threadId: "thr_a",
+      settledAt: null,
+      snoozedUntil: until,
+    });
+    expect(typeof rows[0]!.snoozedAt).toBe("number");
+
+    await host.harness.behavior.callRpc("unsnooze", { threadId: "thr_a" });
+    rows = (
+      (await host.harness.behavior.callRpc("listLifecycle", {})) as {
+        rows: typeof rows;
+      }
+    ).rows;
+    expect(rows).toEqual([]);
+
+    await host.harness.behavior.callRpc("settle", { threadId: "thr_b" });
+    await host.harness.behavior.callRpc("unsettle", { threadId: "thr_b" });
+    await host.harness.behavior.callRpc("settle", {
+      threadId: "thr_deleted",
+    });
+    await host.harness.emitThreadEvent("thread.deleted", {
+      thread: { id: "thr_deleted" },
+    } as never);
+    rows = (
+      (await host.harness.behavior.callRpc("listLifecycle", {})) as {
+        rows: typeof rows;
+      }
+    ).rows;
+    expect(rows.some((row) => row.threadId === "thr_deleted")).toBe(false);
+  });
+
+  it("validates lifecycle RPC inputs", async () => {
+    await expect(
+      host.harness.behavior.callRpc("snooze", {
+        threadId: "thr_a",
+        snoozedUntil: 0,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      host.harness.behavior.callRpc("settle", { threadId: "" }),
+    ).rejects.toThrow();
+  });
+});

@@ -141,13 +141,61 @@ const RPC = {
   saveBot: () => ({ ok: true }),
   publishBot: () => ({ ok: true }),
   deleteBot: () => ({ ok: true }),
+  listLifecycle: () => ({ rows: [] }),
+  settle: () => ({ ok: true }),
+  unsettle: () => ({ ok: true }),
+  snooze: () => ({ ok: true }),
+  unsnooze: () => ({ ok: true }),
 };
 
+async function loadApp() {
+  return await loadPluginApp(() => import("./app"));
+}
+
 async function loadPanel() {
-  const app = await loadPluginApp(() => import("./app"));
+  const app = await loadApp();
   const [panel] = app.navPanels;
   expect(panel).toBeDefined();
   return panel!;
+}
+
+async function loadSidebar() {
+  const app = await loadApp();
+  const [list] = app.threadLists;
+  expect(list).toBeDefined();
+  return list!;
+}
+
+const SIDEBAR_PROPS = {
+  activeThreadId: null,
+  activeProjectId: null,
+  isCompactViewport: false,
+  onNavigate: () => {},
+  experimental_scrollElement: document.createElement("div"),
+};
+
+async function renderSidebar(
+  options: {
+    rpc?: typeof RPC;
+    sidebarThreads?: Record<string, unknown>;
+    subPath?: string;
+  } = {},
+) {
+  const sidebar = await loadSidebar();
+  return renderSlot(sidebar, SIDEBAR_PROPS, {
+    pluginId: "bots",
+    context: {
+      experimental_pluginPanel: {
+        pluginId: "bots",
+        path: "bots",
+        subPath: options.subPath ?? "",
+      },
+    },
+    rpc: options.rpc ?? RPC,
+    ...(options.sidebarThreads
+      ? { sidebarThreads: options.sidebarThreads as never }
+      : {}),
+  } as Parameters<typeof renderSlot>[2]);
 }
 
 describe("bots nav panel", () => {
@@ -162,19 +210,27 @@ describe("bots nav panel", () => {
     expect(panel.title).toBe("Bots");
   });
 
-  it("renders the rail with bots, marking drafts with a DRAFT badge", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
+  it("registers the merged thread inbox and child-thread header chips", async () => {
+    const app = await loadApp();
+    expect(app.threadLists.map((list) => list.id)).toContain("inbox");
+    expect(app.threadHeaderActions.map((action) => action.id)).toEqual([
+      "parent",
+      "children",
+    ]);
+  });
+
+  it("renders the Bots box in the Home sidebar, marking drafts with a DRAFT badge", async () => {
+    const slot = await renderSidebar();
     await slot.findByText("Pirate");
     await slot.findByText("Builder");
     await slot.findByText("DRAFT");
+    expect(slot.getByTestId("bots-box")).toBeTruthy();
     slot.lifecycle.unmount();
   });
 
-  it("navigates to a bot when its rail row is clicked", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
-    (await slot.findByText("Builder")).click();
+  it("navigates to a bot when its Bots box row is clicked", async () => {
+    const slot = await renderSidebar();
+    fireEvent.click(await slot.findByText("Builder"));
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
       path: "bots",
@@ -183,37 +239,51 @@ describe("bots nav panel", () => {
     slot.lifecycle.unmount();
   });
 
-  it("opens a bot and expands its threads from the row", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
+  it("opens a bot and expands its threads from the Bots box row", async () => {
+    const slot = await renderSidebar();
     fireEvent.click(await slot.findByText("Pirate"));
     expect(slot.getByRole("list", { name: "Pirate recent threads" })).toBeTruthy();
-    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toPluginPanel", path: "bots", options: { subPath: "bot_1" } });
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toPluginPanel",
+      path: "bots",
+      options: { subPath: "bot_1" },
+    });
     fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
+    expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
     slot.lifecycle.unmount();
   });
 
-  it("uses rail actions without toggling and confirms deletion", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
+  it("uses Bots box actions without toggling and confirms deletion", async () => {
+    const slot = await renderSidebar();
     fireEvent.click(await slot.findByLabelText("Edit Pirate"));
     fireEvent.click(slot.getByLabelText("New thread for Pirate"));
-    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toPluginPanel", path: "bots", options: { subPath: "bot_1/edit" } });
-    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toPluginPanel", path: "bots", options: { subPath: "bot_1/new" } });
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toPluginPanel",
+      path: "bots",
+      options: { subPath: "bot_1/edit" },
+    });
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toPluginPanel",
+      path: "bots",
+      options: { subPath: "bot_1/new" },
+    });
     expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
     fireEvent.contextMenu(slot.getByText("Pirate"));
     fireEvent.click(slot.getByRole("menuitem", { name: "Delete bot" }));
     expect(await slot.findByText("Delete Pirate?")).toBeTruthy();
-    expect(slot.inspection.rpcCalls.some(call => call.method === "deleteBot")).toBe(false);
+    expect(slot.inspection.rpcCalls.some((call) => call.method === "deleteBot")).toBe(false);
     fireEvent.click(slot.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(slot.inspection.rpcCalls).toContainEqual(expect.objectContaining({ method: "deleteBot", input: { botId: "bot_1" } })));
+    await waitFor(() =>
+      expect(slot.inspection.rpcCalls).toContainEqual(
+        expect.objectContaining({ method: "deleteBot", input: { botId: "bot_1" } }),
+      ),
+    );
     slot.lifecycle.unmount();
   });
 
-  it("creates a bot from the rail's new-bot button and routes to its editor", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
-    (await slot.findByLabelText("New bot")).click();
+  it("creates a bot from the Bots box new-bot button and routes to its editor", async () => {
+    const slot = await renderSidebar();
+    fireEvent.click(await slot.findByLabelText("New bot"));
 
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
@@ -226,6 +296,52 @@ describe("bots nav panel", () => {
       (call) => call.method === "createBot",
     );
     expect(createCall?.input).toBeNull();
+    slot.lifecycle.unmount();
+  });
+
+  it("expands recent threads and opens the selected thread from the Bots box", async () => {
+    const slot = await renderSidebar();
+    fireEvent.click(await slot.findByLabelText("Expand Pirate threads"));
+    const list = slot.getByRole("list", { name: "Pirate recent threads" });
+    expect(list.textContent).toContain("Ahoy there");
+    fireEvent.click(list.querySelector("button")!);
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toPluginPanel",
+      path: "bots",
+      options: { subPath: "bot_1/thr_new" },
+    });
+    fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
+    expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
+    slot.lifecycle.unmount();
+  });
+
+  it("opens the first published bot from the panel root on desktop", async () => {
+    const panel = await loadPanel();
+    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
+    await waitFor(() =>
+      expect(slot.inspection.navigateCalls).toContainEqual({
+        method: "toPluginPanel",
+        path: "bots",
+        options: { subPath: "bot_1", replace: true },
+      }),
+    );
+    slot.lifecycle.unmount();
+  });
+
+  it("offers New bot on an empty panel root", async () => {
+    const panel = await loadPanel();
+    const slot = renderSlot(panel, { subPath: "" }, {
+      rpc: { ...RPC, listRail: () => ({ bots: [], sections: [], hosts: [] }) },
+    });
+    await slot.findByText("No bots yet");
+    fireEvent.click(slot.getByRole("button", { name: "New bot" }));
+    await waitFor(() =>
+      expect(slot.inspection.navigateCalls).toContainEqual({
+        method: "toPluginPanel",
+        path: "bots",
+        options: { subPath: "bot_new/edit" },
+      }),
+    );
     slot.lifecycle.unmount();
   });
 
@@ -243,8 +359,6 @@ describe("bots nav panel", () => {
     const slot = renderSlot(panel, { subPath: "bot_1" }, { rpc: RPC });
 
     await slot.findByText("Chats (1)");
-    // "Ahoy there" also appears as the rail row's newest-chat preview, so
-    // pick out the one that lives inside the bot page's chat list.
     const chatRowLabel = (await slot.findAllByText("Ahoy there")).find(
       (node) => node.closest("ul.divide-y") !== null,
     );
@@ -256,20 +370,6 @@ describe("bots nav panel", () => {
       path: "bots",
       options: { subPath: "bot_1/thr_new" },
     });
-    slot.lifecycle.unmount();
-  });
-
-  it("expands recent threads and opens the selected thread", async () => {
-    const panel = await loadPanel();
-    const slot = renderSlot(panel, { subPath: "" }, { rpc: RPC });
-    const toggle = await slot.findByLabelText("Expand Pirate threads");
-    fireEvent.click(toggle);
-    const list = slot.getByRole("list", { name: "Pirate recent threads" });
-    expect(list.textContent).toContain("Ahoy there");
-    fireEvent.click(list.querySelector("button")!);
-    expect(slot.inspection.navigateCalls).toContainEqual({ method: "toPluginPanel", path: "bots", options: { subPath: "bot_1/thr_new" } });
-    fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
-    expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
     slot.lifecycle.unmount();
   });
 
