@@ -324,6 +324,8 @@ describe("instruction routing", () => {
       "Never use your provider's native subagent/task tool",
     );
     expect(forBot.instructions).toContain("bb thread spawn --parent-self");
+    expect(forBot.instructions).toContain("poteto-mode, pstack, swarm");
+    expect(forBot.instructions).toContain("When a pstack playbook says to spawn N workers");
     expect(forBot.tools).toContain("bot_read_state");
     expect(forBot.skills).toEqual(["bots"]);
 

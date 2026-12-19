@@ -26,6 +26,7 @@ Each bot has private BB-managed state (SOUL.md, MEMORY.md up to 3,000 chars, set
 ## Swarm and delegation: BB child threads only
 
 - Never use a provider-native subagent/task tool or internal subagents for fan-out or delegation.
+- This also overrides poteto-mode and pstack mappings, including OpenCode's `subagent` tool mapping. When a playbook or the `swarm` skill says to spawn Agent/subagent workers, spawn BB child threads instead, one per worker. Start the N spawn commands together for a parallel batch.
 - Every worker is a visible BB child thread spawned from the current thread:
 
   ```sh
