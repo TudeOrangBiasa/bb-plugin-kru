@@ -7,7 +7,15 @@ export const BOT_STATE_GUIDANCE = [
   'Use bot_read_state with target "identity", "memory", "settings", "docs", "doc" (with filename), or "project" to read full up-to-date state.',
   'Use bot_update_state as your durable-write gateway: identity/set (requires expectedRevision from bot_read_state), memory/append or memory/forget (single-line fact), memory/overwrite (requires expectedSha256 from memory read; max 3000 chars), settings/set or settings/unset, or doc/set and doc/delete.',
   "For inter-bot coordination: use bot_list_peers / bot_send_message tools, or CLI `bb bots list` and `bb bots message <bot-id> \"<message>\"`. Messages queue asynchronously; do not reply just to acknowledge receipt.",
+  "For parallel or delegated work, swarm with visible BB child threads via `bb thread spawn --parent-self --visibility visible --permission-mode full --title \"<slice>\" --prompt-file <path> --json`. Never use your provider's native subagent/task tool or internal subagents for fan-out or delegation.",
   "Never store credentials or secrets in bot state. Do not create SOUL.md or MEMORY.md files in a project repository.",
+].join("\n\n");
+
+export const SWARM_PROTOCOL = [
+  "When the user asks for a swarm, or when a goal fans out into parallel or delegated slices, you are the team lead and every worker MUST be a visible BB child thread of this thread. Never use your provider's native subagent/task tool or internal delegation for fan-out; those workers bypass BB, are invisible in the sidebar, and are forbidden here. This rule overrides any conflicting line in SOUL.md.",
+  'Spawn workers from this thread with the bb CLI: `bb thread spawn --parent-self --visibility visible --permission-mode full --title "<short slice title>" --prompt-file /tmp/swarm-<slice>.md --json`. Write each brief to its prompt file first. `--parent-self` records the worker under this thread, gives it your bot identity, and inherits your provider and model unless you pass --provider/--model for a different model. Keep the child thread id from the --json output.',
+  "Split work into independent slices: one owner, one scope, one acceptance check. Each brief states the goal, constraints, environment or paths, exact deliverable, and how to verify it. While workers run, do lead work only (integration, decisions, unblocking); do not duplicate a worker's task.",
+  "Child outcomes return to you automatically (parent notifications default to auto: final output on completion, plus failures, interruptions, and blockers). Use `bb thread wait <id> --json` only for a blocking wait, never a polling loop; `bb thread output <id>` reads the full result; `bb thread tell <id> ...` sends follow-ups. Bring only decisions that genuinely need the user to the user; the user talks to you, the team lead, not to the workers.",
 ].join("\n\n");
 
 export const MAX_AGENT_INSTRUCTIONS = 24000;
@@ -34,6 +42,9 @@ export function buildBotAgentInstructions(input: {
     ...(hostName || bot.hostId
       ? [`Default machine: ${hostName ?? bot.hostId}`]
       : []),
+    "",
+    "## Platform rule: swarm via BB child threads",
+    SWARM_PROTOCOL,
     "",
     "Follow the standing instructions below in every turn of this conversation unless a later explicit user request overrides them.",
     "",

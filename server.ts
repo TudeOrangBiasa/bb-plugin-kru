@@ -362,6 +362,29 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     bb.realtime.publish("bots", { changedAt: Date.now() });
   }
 
+  /**
+   * Fetch the bot's own conversations by ID instead of scanning the newest
+   * 200 threads in the whole workspace. As history grows, old bot chats would
+   * otherwise vanish from the Bots box and leak into the Inbox as "unowned".
+   */
+  async function listOwnedThreads(
+    threadIds: readonly string[],
+    archived: boolean,
+  ) {
+    if (threadIds.length === 0) return [];
+    const pages = await Promise.all(
+      Array.from({ length: Math.ceil(threadIds.length / 200) }, (_, index) => {
+        const chunk = threadIds.slice(index * 200, index * 200 + 200);
+        return bb.sdk.threads.list({
+          limit: chunk.length,
+          archived,
+          threadIds: chunk,
+        });
+      }),
+    );
+    return pages.flat();
+  }
+
   async function listHostsSafe() {
     try {
       const hosts = await bb.sdk.hosts.list();
@@ -1253,23 +1276,16 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     },
 
     listChats: async ({ botId }) => {
-      const mine = new Set(
-        (
-          db
-            .prepare("SELECT thread_id FROM bot_threads WHERE bot_id = ?")
-            .all(botId) as { thread_id: string }[]
-        ).map((row) => row.thread_id),
-      );
+      const mineIds = (
+        db
+          .prepare("SELECT thread_id FROM bot_threads WHERE bot_id = ?")
+          .all(botId) as { thread_id: string }[]
+      ).map((row) => row.thread_id);
+      const mine = new Set(mineIds);
       if (mine.size === 0) return { chats: [], archivedChats: [] };
       const [activeThreads, archivedThreads] = await Promise.all([
-        bb.sdk.threads.list({
-          limit: 200,
-          archived: false,
-        }),
-        bb.sdk.threads.list({
-          limit: 200,
-          archived: true,
-        }),
+        listOwnedThreads(mineIds, false),
+        listOwnedThreads(mineIds, true),
       ]);
       const toChat = (thread: (typeof activeThreads)[number]) => ({
         threadId: thread.id,
@@ -1295,10 +1311,10 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
         string,
         { threadId: string; title: string | null; status: string; updatedAt: number }[]
       >();
-      const threads = await bb.sdk.threads.list({
-        limit: 200,
-        archived: false,
-      });
+      const threads = await listOwnedThreads(
+        [...botIdByThreadId.keys()],
+        false,
+      );
       for (const thread of threads) {
         const botId = botIdByThreadId.get(thread.id);
         if (botId === undefined) continue;

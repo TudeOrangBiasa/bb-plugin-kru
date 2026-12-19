@@ -63,6 +63,26 @@ const THREADS: PluginSidebarThread[] = [
     updatedAt: 300,
   }),
   makeThread({
+    id: "thr_bot_old",
+    title: "Older bot chat",
+    createdAt: 50,
+    updatedAt: 50,
+  }),
+  makeThread({
+    id: "thr_bot_swarm",
+    title: "Bot swarm worker",
+    parentThreadId: "thr_bot",
+    createdAt: 305,
+    updatedAt: 305,
+  }),
+  makeThread({
+    id: "thr_bot_grandchild",
+    title: "Bot swarm subworker",
+    parentThreadId: "thr_bot_swarm",
+    createdAt: 306,
+    updatedAt: 306,
+  }),
+  makeThread({
     id: "thr_newest",
     title: "Refactor auth middleware",
     createdAt: 200,
@@ -188,6 +208,12 @@ const RPC = {
             status: "idle",
             updatedAt: 300,
           },
+          {
+            threadId: "thr_bot_old",
+            title: "Older bot chat",
+            status: "idle",
+            updatedAt: 50,
+          },
         ],
       },
     ],
@@ -254,20 +280,25 @@ afterEach(() => {
 });
 
 describe("merged Home sidebar", () => {
-  it("docks the Bots box above the inbox and keeps bot-owned threads out of Inbox", async () => {
+  it("docks the Bots box above the inbox and keeps a bot's whole subtree out of Inbox", async () => {
     const slot = await mountSidebar();
     await slot.findByText("Refactor auth middleware");
 
     fireEvent.click(slot.getByLabelText("Expand Pirate threads"));
     const botList = slot.getByRole("list", { name: "Pirate recent threads" });
     expect(botList.textContent).toContain("Bot chat");
+    expect(botList.textContent).toContain("Older bot chat");
 
     const inbox = slot.getByRole("region", { name: "Inbox" });
     expect(inbox.textContent).toContain("Refactor auth middleware");
     expect(inbox.textContent).not.toContain("Bot chat");
+    expect(inbox.textContent).not.toContain("Older bot chat");
 
-    // A child thread lives behind its parent's header chip, not in the flat
-    // inbox; a pinned thread gets its own shelf.
+    // Bot-owned threads, their child swarms and grandchildren live with the
+    // bot, never under Inbox. A human thread's child lives behind its parent's
+    // header chip; a pinned thread gets its own shelf.
+    expect(slot.queryByText("Bot swarm worker")).toBeNull();
+    expect(slot.queryByText("Bot swarm subworker")).toBeNull();
     expect(slot.queryByText("Child helper")).toBeNull();
     expect(slot.getByRole("region", { name: "Pinned" })).toBeTruthy();
     slot.lifecycle.unmount();

@@ -164,11 +164,14 @@ export function BotsBox({
   rail,
   activeBotId,
   activeChatThreadId,
+  activeThreadId,
   onNavigate,
 }: {
   rail: RailQueryState;
   activeBotId: string | null;
   activeChatThreadId: string | null;
+  /** Host thread route; highlights the owning bot chat when it is a bot chat. */
+  activeThreadId: string | null;
   onNavigate: () => void;
 }) {
   const rpc = useBotsRpc();
@@ -203,14 +206,25 @@ export function BotsBox({
     [],
   );
 
-  // The bot whose page is open is always expanded, so its active chat is
-  // visible in the sidebar as soon as the route lands.
+  const activeThreadBotId =
+    activeThreadId === null
+      ? null
+      : (rail.data?.bots.find((bot) =>
+          bot.chats.some((chat) => chat.threadId === activeThreadId),
+        )?.id ?? null);
+  const highlightedBotId = activeBotId ?? activeThreadBotId;
+  const highlightedChatThreadId = activeChatThreadId ?? activeThreadId;
+
+  // The bot whose page or chat is open is always expanded, so its active chat
+  // is visible in the sidebar as soon as the route lands.
   useEffect(() => {
-    if (!activeBotId) return;
+    if (!highlightedBotId) return;
     updateExpanded((current) =>
-      current.includes(activeBotId) ? current : [...current, activeBotId],
+      current.includes(highlightedBotId)
+        ? current
+        : [...current, highlightedBotId],
     );
-  }, [activeBotId, updateExpanded]);
+  }, [highlightedBotId, updateExpanded]);
 
   useEffect(() => {
     if (menu === null) return;
@@ -369,12 +383,12 @@ export function BotsBox({
         bot,
         name,
         isDraft: bot.status === "draft",
-        isActive: bot.id === activeBotId,
+        isActive: bot.id === highlightedBotId,
         chats,
         state: waiting ? "waiting" : working ? "working" : "idle",
       };
     });
-  }, [bots, live.threads, activeBotId]);
+  }, [bots, live.threads, highlightedBotId]);
 
   const sectionBuckets = useMemo(() => {
     const modelById = new Map(cards.map((card) => [card.bot.id, card]));
@@ -704,7 +718,7 @@ export function BotsBox({
                         className="mb-1 ml-[22px] mr-1 border-l border-border pl-2.5"
                       >
                         {chats.slice(0, 3).map((chat) => {
-                          const isActiveChat = chat.threadId === activeChatThreadId;
+                          const isActiveChat = chat.threadId === highlightedChatThreadId;
                           return (
                             <li key={chat.threadId}>
                               <button

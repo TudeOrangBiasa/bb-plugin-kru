@@ -112,6 +112,36 @@ export function ThreadInbox({
     [railQuery.data],
   );
 
+  /**
+   * A bot conversation owns its whole subtree. Direct bot chats come from the
+   * Bots box, their swarm children (and grandchildren) are reached through the
+   * thread header chip, so none of them belong in the human Inbox. Threads
+   * this plugin spawned are also hidden immediately, before listRail lands.
+   */
+  const hiddenBotTree = useMemo(() => {
+    const hidden = new Set<string>(botThreadIds);
+    for (const thread of threads) {
+      if (thread.originPluginId === pluginId) hidden.add(thread.id);
+    }
+    const childrenByParent = new Map<string, string[]>();
+    for (const thread of threads) {
+      if (!thread.parentThreadId) continue;
+      const siblings = childrenByParent.get(thread.parentThreadId);
+      if (siblings) siblings.push(thread.id);
+      else childrenByParent.set(thread.parentThreadId, [thread.id]);
+    }
+    const queue = [...hidden];
+    while (queue.length > 0) {
+      const parentId = queue.pop()!;
+      for (const childId of childrenByParent.get(parentId) ?? []) {
+        if (hidden.has(childId)) continue;
+        hidden.add(childId);
+        queue.push(childId);
+      }
+    }
+    return hidden;
+  }, [botThreadIds, pluginId, threads]);
+
   const projectNameById = useMemo(
     () => new Map(projects.map((project) => [project.id, project.name])),
     [projects],
@@ -120,7 +150,7 @@ export function ThreadInbox({
   const { pinned, inbox, snoozed, settled } = useMemo(() => {
     const scoped = filterByProject(
       visibleInboxThreads(threads).filter(
-        (thread) => !botThreadIds.has(thread.id),
+        (thread) => !hiddenBotTree.has(thread.id),
       ),
       scope === ALL_PROJECTS ? null : scope,
     );
@@ -149,7 +179,7 @@ export function ThreadInbox({
       ),
       settled: sortByCreatedAtDescending(onSettledShelf),
     };
-  }, [botThreadIds, lifecycle, scope, searchQuery, threads]);
+  }, [hiddenBotTree, lifecycle, scope, searchQuery, threads]);
 
   const scopeLabel =
     scope === ALL_PROJECTS
@@ -179,6 +209,7 @@ export function ThreadInbox({
             rail={railQuery}
             activeBotId={activeBotId}
             activeChatThreadId={activeChatThreadId}
+            activeThreadId={activeThreadId}
             onNavigate={onNavigate}
           />
         </div>

@@ -222,6 +222,89 @@ describe("createBot / saveBot / publishBot", () => {
   });
 });
 
+describe("owned-thread lookup", () => {
+  it("looks up a bot's chats by thread ID instead of scanning the newest 200 threads", async () => {
+    const botId = await createPublishedBot();
+    const { threadId: first } = (await host.harness.behavior.callRpc(
+      "startChat",
+      { botId, request: makeRequest() },
+    )) as { threadId: string };
+    const { threadId: second } = (await host.harness.behavior.callRpc(
+      "startChat",
+      { botId, request: makeRequest() },
+    )) as { threadId: string };
+
+    const calls: Array<{ threadIds?: string[]; archived?: boolean }> = [];
+    host.harness.inspection.sdk.stub(
+      "threads.list",
+      (async (args?: { threadIds?: string[]; archived?: boolean }) => {
+        calls.push(args ?? {});
+        const all = [
+          {
+            id: first,
+            title: "Active old chat",
+            titleFallback: null,
+            status: "idle",
+            updatedAt: 1,
+            pinnedAt: null,
+            archivedAt: null,
+          },
+          {
+            id: second,
+            title: "Active other chat",
+            titleFallback: null,
+            status: "idle",
+            updatedAt: 2,
+            pinnedAt: null,
+            archivedAt: null,
+          },
+        ];
+        return all.filter(
+          (thread) =>
+            args?.threadIds?.includes(thread.id) &&
+            (args?.archived ?? false) === false,
+        );
+      }) as never,
+    );
+
+    const { chats } = (await host.harness.behavior.callRpc("listChats", {
+      botId,
+    })) as { chats: Array<{ threadId: string }> };
+    expect(chats.map((chat) => chat.threadId).sort()).toEqual(
+      [first, second].sort(),
+    );
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of calls) {
+      expect(call.threadIds).toEqual(expect.arrayContaining([first, second]));
+    }
+
+    host.harness.inspection.sdk.stub(
+      "threads.list",
+      (async (args?: { threadIds?: string[]; archived?: boolean }) => {
+        if (args?.archived) return [];
+        return [
+          {
+            id: first,
+            title: "Active old chat",
+            titleFallback: null,
+            status: "idle",
+            updatedAt: 1,
+            pinnedAt: null,
+            archivedAt: null,
+          },
+        ].filter((thread) => args?.threadIds?.includes(thread.id));
+      }) as never,
+    );
+    const rail = (await host.harness.behavior.callRpc(
+      "listRail",
+      null,
+    )) as { bots: Array<{ id: string; chats: Array<{ threadId: string }> }> };
+    expect(
+      rail.bots.find((bot) => bot.id === botId)?.chats.map((c) => c.threadId),
+    ).toEqual([first]);
+  });
+});
+
 describe("instruction routing", () => {
   it("contributes the persona only to that bot's own threads", async () => {
     const botId = await createPublishedBot();
@@ -236,6 +319,11 @@ describe("instruction routing", () => {
     const forBot = configureFor(host, threadId);
     expect(forBot.instructions).toContain("Pirate");
     expect(forBot.instructions).toContain("Always answer in pirate speak.");
+    expect(forBot.instructions).toContain("Platform rule: swarm via BB child threads");
+    expect(forBot.instructions).toContain(
+      "Never use your provider's native subagent/task tool",
+    );
+    expect(forBot.instructions).toContain("bb thread spawn --parent-self");
     expect(forBot.tools).toContain("bot_read_state");
     expect(forBot.skills).toEqual(["bots"]);
 

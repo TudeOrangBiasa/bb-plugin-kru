@@ -1,6 +1,6 @@
 ---
 name: bots
-description: Operate BB Bots: read and update private bot SOUL/MEMORY/docs, coordinate asynchronously with peer bots, and control homelab CUA desktop sandboxes.
+description: "Operate BB Bots: read and update private bot SOUL/MEMORY/docs, coordinate asynchronously with peer bots, swarm via BB child threads, and control homelab CUA desktop sandboxes."
 ---
 
 # Bots
@@ -22,6 +22,22 @@ Each bot has private BB-managed state (SOUL.md, MEMORY.md up to 3,000 chars, set
 
 - `bot_list_peers()` or `bb bots list [--json]` lists available bots and their IDs, roles, machines, and CUA status.
 - `bot_send_message({ bot, message, threadId? })` or `bb bots message <bot-id-or-name> "<message>"` sends an attributed asynchronous message (queues if busy). Do not send acknowledgement-only replies.
+
+## Swarm and delegation: BB child threads only
+
+- Never use a provider-native subagent/task tool or internal subagents for fan-out or delegation.
+- Every worker is a visible BB child thread spawned from the current thread:
+
+  ```sh
+  bb thread spawn --parent-self --visibility visible --permission-mode full \
+    --title "<short slice title>" \
+    --prompt-file /tmp/swarm-<slice>.md --json
+  ```
+
+- Write each slice brief first: one owner, one scope, one acceptance check, constraints, paths, deliverable, verification.
+- `--parent-self` keeps the worker under this thread, gives it the same bot identity, and inherits the parent's provider/model unless `--provider`/`--model` is passed.
+- Keep the child thread ID from `--json`. Completion/failure/blocker outcomes return automatically; `bb thread wait <id> --json` is for blocking waits only, `bb thread output <id>` reads full output, and `bb thread tell <id> ...` sends follow-ups. Do not poll in a loop.
+- The parent is the team lead: do integration and decisions; escalate only decisions that genuinely need the user.
 
 ## Homelab CUA (Computer Use Agent)
 
