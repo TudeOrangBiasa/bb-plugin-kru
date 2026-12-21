@@ -1,146 +1,156 @@
-# Bots for BB
+# Kru
 
-Create a small team of AI bots inside BB.
+A crew of persistent assistants inside BB. Every bot has its own role, SOUL,
+MEMORY, Markdown docs, model, execution machine, and optional remote desktop
+sandbox.
 
-Each bot has its own name, instructions, model provider, model, and reasoning
-level. Create a bot once, give it a clear job, and use it whenever you need it
-without repeating the same instructions every time.
+Kru keeps the bot roster in BB's sidebar, gives each bot private state that
+survives across threads, lets bots message each other, and gives every bot a
+place to launch visible child threads for parallel work.
 
-Your writing bot can stay focused on clear writing. Your research bot can use a
-different model. Your coding bot can use the model and reasoning level that
-works best for code.
+![Kru home](screenshots/kru-home.png)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/front-page-dark.png">
-  <img alt="The full BB window with a navigation rail, five colorful bot avatars, and a list of recent threads." src="assets/screenshots/front-page-light.png">
-</picture>
+![Kru bot editor: Context tab](screenshots/kru-context.png)
 
-<sub>A team of bots in the BB window. This preview uses sample data and a mock thread sidebar and composer.</sub>
+## What you get
 
-## Why this exists
-
-I like custom GPTs and Grok bots because they let you create a reusable persona
-for a specific job. But they are tied to one model provider.
-
-BB gives you more control. You can create your own bots, keep their instructions
-in one place, and choose the provider and model for each one.
-
-This plugin brings those two ideas together:
-
-- reusable bots with a clear purpose
-- your own instructions for every bot
-- a different model provider or model for different kinds of work
-- a familiar chat experience inside BB
-
-The goal is simple: build a personal fleet of bots that work the way you work.
-
-## What you can do
-
-With Bots, you can:
-
-- create bots for writing, research, coding, planning, reviews, or any repeatable work
-- give every bot its own instructions and personality
-- choose a provider, model, and reasoning level per bot
-- connect a bot to a project when it needs repository context
-- keep bots without a project for everyday conversations
-- create drafts before making a bot available to chat with
-- keep chat history as normal BB threads
-- choose an animated blob avatar (including question, exclaim, plus, and hash shapes) or an emoji for each bot
-- expand a bot in the rail to open recent threads and see their states
-
-A bot is not a separate chat app. It lives in BB and uses BB's existing thread,
-composer, attachment, archive, and delete experience.
+- **Role-based bots** with a name, role, avatar, provider, model, reasoning
+  level, project, default machine, and optional CUA sandbox.
+- **Private bot state**: `SOUL.md` instructions, `MEMORY.md` (3,000 character
+  cap), `settings.json`, and extra Markdown documents. State is stored in BB
+  plugin storage and mirrored as private files (mode `0600`) under the plugin
+  state directory. It is never written into a project repository.
+- **A crew sidebar**: the collapsible Kru box lives in the Home sidebar above
+  the T3-style inbox, can be grouped into sections, and shows drafts and recent
+  threads per bot.
+- **Bot editor** with Bot, Context, Computer (CUA), and Projects tabs.
+- **Agent tools** for self-managed state, peer messaging, and CUA control.
+- **Peer coordination**: `bot_list_peers` and `bot_send_message` deliver
+  attributed asynchronous messages between bots. Messages queue while a bot is
+  busy.
+- **Swarm policy**: fan-out and delegated work use visible BB child threads
+  (`bb thread spawn --parent-self ...`), not provider-native hidden subagents.
+- **Optional CUA desktop sandboxes** on a remote Linux host over SSH, with
+  concurrency and RAM-headroom safety limits.
+- **Go read core** with a TypeScript fallback for bot row conversion and chat
+  sorting.
 
 ## Install
 
-Install from the BB Community marketplace:
-
 ```sh
-bb plugin install bots
+bb plugin install git:https://github.com/TudeOrangBiasa/bb-plugin-kru --yes
 ```
 
-Install directly from this repository:
+From a local clone:
 
 ```sh
-bb plugin install git:https://github.com/prakashchokalingam/bb-plugin-bots.git
+npm ci
+npm run build
+bb plugin install . --yes
 ```
 
-Requires BB `>=0.48.1`.
+Requires BB `>=0.48.1` and Plugin SDK `>=0.6.255`.
 
-## Create your first bot
+## Use it
 
-1. Open **Bots** from the BB sidebar.
-2. Click **New bot**.
-3. Give the bot a name and write its instructions.
-   Select the avatar to choose a shape, color, or emoji.
-4. Choose its provider, model, and reasoning level.
-5. Optionally select a project if the bot should work with a repository.
-6. Click **Publish**.
-7. Start a chat.
+1. Open **Kru** in the sidebar navigation, or use the **Kru** box in the Home
+   sidebar.
+2. Click **New bot**, fill in the identity, choose its provider and model, and
+   write its SOUL instructions.
+3. Add a MEMORY fact or extra Markdown docs from the **Context** tab if the
+   bot needs them.
+4. Publish the bot. Drafts cannot start a chat until they have a name,
+   provider, and model.
+5. Start a chat, or assign an existing thread to a bot from the thread actions.
 
-<img alt="The avatar picker with blob shapes, preset colors, and a custom color field." src="assets/screenshots/avatar-picker-light.png">
+Bot chats are ordinary BB threads: archive, delete, and navigate them like any
+other conversation. Deleting a bot keeps its existing chats but removes the
+bot identity from them.
 
-<sub>Choose a blob shape and color, or select an emoji. This preview uses sample data.</sub>
+### CLI
 
-<sub>New bots start as drafts. Publish stays disabled until the bot has a name, a provider, and a model.</sub>
+```sh
+bb kru list [--json] [--limit 1-100] [--offset N]
+bb kru create --name <name> [--role <role>] [--instructions <text> | --instructions-file <path>] \
+  [--memory <text>] [--provider <id>] [--model <model>] [--reasoning <level>] \
+  [--project <id|none>] [--host <host-id-or-name|auto>] [--cua <on|off>] [--emoji <emoji>] \
+  [--draft] [--json]
+bb kru update <bot-id-or-exact-name> [fields...] [--publish] [--json]
+bb kru message <bot-id-or-exact-name> <message> [--thread <conversation-id>] [--json]
+```
 
-For example, you could create:
+### Agent tools
 
-| Bot | What it does |
+Kru adds these tools to a bot's threads:
+
+| Tool | Purpose |
 | --- | --- |
-| Writing partner | Rewrites messages in clear, natural English |
-| Code reviewer | Reviews pull requests using your team's standards |
-| Research assistant | Investigates a topic and gives a sourced summary |
-| Product thinker | Helps turn rough ideas into product decisions |
-| Personal assistant | Handles your everyday planning and notes |
+| `bot_read_state` | Read identity (SOUL), memory, settings, docs, a specific doc, or project links |
+| `bot_update_state` | Update SOUL, append/forget/overwrite memory, set/unset settings, set/delete docs |
+| `bot_list_peers` | List published bots with IDs, roles, machines, and CUA status |
+| `bot_send_message` | Send an attributed asynchronous message to another bot |
+| `cua_status` | Read CUA sandbox headroom and status |
+| `cua_ensure_sandbox` | Start or create the bot's sandbox within safety limits |
+| `cua_exec` | Run a command inside the sandbox |
+| `cua_screenshot` | Capture the sandbox desktop |
+| `cua_mcp_call` | List or call MCP tools exposed inside the sandbox |
+| `cua_suspend` | Stop the sandbox to release RAM |
 
-## How bots work
+### Settings
 
-Every bot has its own saved instructions. When you start a chat with that bot,
-those instructions are applied automatically for that conversation.
+```sh
+bb plugin config kru
+```
 
-You can edit a bot at any time. Changes apply to future chats; an active chat
-keeps the instructions it started with.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `defaultMachineName` | `homelab` | Enrolled machine name new bots select by default |
+| `goCore` | `true` | Use the bundled Go core for read paths |
+| `cuaSshTarget` | `homelab-lan` | SSH alias for a remote CUA host |
+| `cuaMaxConcurrent` | `2` | Maximum concurrent CUA sandboxes |
+| `cuaMinHeadroomMb` | `8192` | Minimum RAM headroom before starting a sandbox |
 
-Bots can be connected to a BB project, but they do not need to be. A project
-gives the bot access to repository context. A bot without a project is useful
-for writing, thinking, planning, and other general conversations.
+## Architecture and tech stack
 
-The provider, model, project, and reasoning level are used as defaults when you
-start a chat. You can still change them before sending the first message.
+- **Frontend**: React 19, TypeScript strict, BB Plugin SDK app APIs, Tailwind
+  utilities, Radix primitives, Hugeicons.
+- **Backend**: TypeScript on the BB Plugin SDK, SQLite via BB plugin storage
+  (tables `bots`, `bot_threads`, `bot_sections`, `bot_docs`,
+  `bot_detached_threads`), Zod contracts, realtime updates.
+- **Host**: optional CUA runner over SSH plus remote host helpers.
+- **Go core**: `go/bots-core` is a pure, I/O-free module for `rowToBotBatch` and
+  `sortChats`; `lib/gocore.ts` spawns it with bounded stdin/stdout, a timeout,
+  and a circuit breaker that falls back to the TypeScript implementation.
+- **Tests**: Vitest for server RPC, bot logic, and React component tests.
 
-## Drafts and published bots
-
-New bots start as drafts. This gives you space to set up their instructions,
-provider, and model before using them.
-
-A draft cannot start a chat until it has:
-
-- a name
-- a provider
-- a model
-
-Once published, the bot is ready to use from the Bots sidebar.
-
-## Chats stay in BB
-
-Bot chats are normal BB threads. You can open them, archive them, delete them,
-and find them in the sidebar like any other BB conversation.
-
-Deleting a bot does not delete its existing chats. Those chats stay available,
-but they no longer receive that bot's instructions.
+Key files: `server.ts` (RPC, tools, CLI, storage), `bots.ts` (pure logic),
+`contract.ts` (schemas), `app.tsx` + `components/` (UI), `go/bots-core/` (Go
+core), `skills/kru/SKILL.md` (agent skill).
 
 ## Development
 
-```sh
-bb plugin install .
-bb plugin dev
-bb plugin logs bots -f
+See [docs/SETUP.md](docs/SETUP.md) for the full BB and Instabox setup.
 
-npm test
+```sh
+npm ci
 npm run typecheck
+npm test
+npm run build
+sh scripts/build-go.sh
+bb plugin install . --yes
+bb plugin dev .
 ```
 
-## License
+`bb plugin dev .` rebuilds and reloads on change. Use
+`bb plugin logs kru -f` to follow logs.
 
-MIT
+## Credits and license
+
+Kru is based on
+[bb-plugin-bots](https://github.com/prakashchokalingam/bb-plugin-bots) by
+Prakash Chokalingam (MIT). This fork adds the T3-style sidebar and inbox,
+private SOUL/MEMORY/docs state, sections, peer coordination, child-thread swarm
+policy, CUA desktop sandboxes, and the Go read core. See
+[CREDITS.md](CREDITS.md).
+
+[MIT](LICENSE)

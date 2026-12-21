@@ -183,11 +183,11 @@ async function renderSidebar(
 ) {
   const sidebar = await loadSidebar();
   return renderSlot(sidebar, SIDEBAR_PROPS, {
-    pluginId: "bots",
+    pluginId: "kru",
     context: {
       experimental_pluginPanel: {
-        pluginId: "bots",
-        path: "bots",
+        pluginId: "kru",
+        path: "kru",
         subPath: options.subPath ?? "",
       },
     },
@@ -205,9 +205,9 @@ describe("bots nav panel", () => {
 
   it("registers one panel at the bots path", async () => {
     const panel = await loadPanel();
-    expect(panel.id).toBe("bots");
-    expect(panel.path).toBe("bots");
-    expect(panel.title).toBe("Bots");
+    expect(panel.id).toBe("kru");
+    expect(panel.path).toBe("kru");
+    expect(panel.title).toBe("Kru");
   });
 
   it("registers the merged thread inbox and child-thread header chips", async () => {
@@ -233,7 +233,7 @@ describe("bots nav panel", () => {
     fireEvent.click(await slot.findByText("Builder"));
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_2" },
     });
     slot.lifecycle.unmount();
@@ -245,7 +245,7 @@ describe("bots nav panel", () => {
     expect(slot.getByRole("list", { name: "Pirate recent threads" })).toBeTruthy();
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_1" },
     });
     fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
@@ -259,12 +259,12 @@ describe("bots nav panel", () => {
     fireEvent.click(slot.getByLabelText("New thread for Pirate"));
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_1/edit" },
     });
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_1/new" },
     });
     expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
@@ -288,7 +288,7 @@ describe("bots nav panel", () => {
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
         method: "toPluginPanel",
-        path: "bots",
+        path: "kru",
         options: { subPath: "bot_new/edit" },
       }),
     );
@@ -307,7 +307,7 @@ describe("bots nav panel", () => {
     fireEvent.click(list.querySelector("button")!);
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_1/thr_new" },
     });
     fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
@@ -321,7 +321,7 @@ describe("bots nav panel", () => {
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
         method: "toPluginPanel",
-        path: "bots",
+        path: "kru",
         options: { subPath: "bot_1", replace: true },
       }),
     );
@@ -338,7 +338,7 @@ describe("bots nav panel", () => {
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
         method: "toPluginPanel",
-        path: "bots",
+        path: "kru",
         options: { subPath: "bot_new/edit" },
       }),
     );
@@ -367,7 +367,7 @@ describe("bots nav panel", () => {
 
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_1/thr_new" },
     });
     slot.lifecycle.unmount();
@@ -395,7 +395,7 @@ describe("bots nav panel", () => {
 
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_2/new" },
     });
 
@@ -409,7 +409,7 @@ describe("bots nav panel", () => {
 
     expect(slot.inspection.navigateCalls).toContainEqual({
       method: "toPluginPanel",
-      path: "bots",
+      path: "kru",
       options: { subPath: "bot_2/edit" },
     });
     slot.lifecycle.unmount();
@@ -445,7 +445,7 @@ describe("bots nav panel", () => {
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
         method: "toPluginPanel",
-        path: "bots",
+        path: "kru",
         options: { subPath: "", replace: true },
       }),
     );
@@ -607,7 +607,7 @@ describe("bots nav panel", () => {
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
         method: "toPluginPanel",
-        path: "bots",
+        path: "kru",
         options: { subPath: "bot_2/thr_from_home" },
       }),
     );

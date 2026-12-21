@@ -273,7 +273,7 @@ export function BotRail({
       className="relative flex h-full min-h-0 shrink-0 flex-col border-r border-border"
     >
       <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border px-3 py-2">
-        <h2 className="text-sm font-medium">Bots</h2>
+        <h2 className="text-sm font-medium">Kru</h2>
         <div className="flex items-center gap-0.5">
           <button
             type="button"

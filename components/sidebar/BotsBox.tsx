@@ -424,14 +424,14 @@ export function BotsBox({
       >
         <button
           type="button"
-          aria-label="Expand Bots box"
+          aria-label="Expand Kru box"
           aria-expanded={false}
           onClick={toggleCollapsed}
           className="flex h-[38px] w-full items-center gap-1.5 rounded-xl px-2.5 text-left transition-colors hover:bg-accent/50"
         >
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
             <Icon name="AiContentGenerator01" className="size-3.5 text-primary" aria-hidden />
-            Bots
+            Kru
           </span>
           <span className="rounded-full bg-muted px-1.5 font-mono text-[10px] leading-[15px] text-muted-foreground">
             {bots.length}
@@ -478,7 +478,7 @@ export function BotsBox({
       <div className="flex h-9 items-center gap-1.5 px-1.5 pl-2.5">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
           <Icon name="AiContentGenerator01" className="size-3.5 text-primary" aria-hidden />
-          Bots
+          Kru
         </span>
         <span className="rounded-full bg-muted px-1.5 font-mono text-[10px] leading-[15px] text-muted-foreground">
           {bots.length}
@@ -505,8 +505,8 @@ export function BotsBox({
         </button>
         <button
           type="button"
-          aria-label="Collapse Bots"
-          title="Collapse Bots"
+          aria-label="Collapse Kru"
+          title="Collapse Kru"
           aria-expanded
           onClick={toggleCollapsed}
           className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

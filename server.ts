@@ -1,4 +1,4 @@
-// bb-plugin-bots — backend entry.
+// bb-plugin-kru — backend entry.
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import type {
@@ -156,7 +156,7 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
     if (goCoreWarned) return;
     goCoreWarned = true;
     bb.log.warn(
-      `bots go core unavailable, using the TypeScript core: ${
+      `kru go core unavailable, using the TypeScript core: ${
         cause instanceof Error ? cause.message : String(cause)
       }`,
     );
@@ -466,7 +466,7 @@ export default async function plugin(bb: BbPluginApi, deps?: PluginDeps) {
         ...STATE_AND_PEER_TOOLS,
         ...(bot.cuaEnabled ? CUA_TOOLS : []),
       ],
-      skills: ["bots"],
+      skills: ["kru"],
       instructions: buildBotAgentInstructions({
         bot,
         docs: docsFor(bot.id),

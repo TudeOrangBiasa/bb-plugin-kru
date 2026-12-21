@@ -38,7 +38,7 @@ const PROJECTS = [
 function makeHost() {
   let nextThread = 0;
   return createFakePluginHost({
-    pluginId: "bots",
+    pluginId: "kru",
     sdk: {
       projects: { list: async () => PROJECTS },
       providers: {
@@ -327,7 +327,7 @@ describe("instruction routing", () => {
     expect(forBot.instructions).toContain("poteto-mode, pstack, swarm");
     expect(forBot.instructions).toContain("When a pstack playbook says to spawn N workers");
     expect(forBot.tools).toContain("bot_read_state");
-    expect(forBot.skills).toEqual(["bots"]);
+    expect(forBot.skills).toEqual(["kru"]);
 
     // The guard that keeps personas out of every other thread in BB.
     expect(configureFor(host, "thr_unrelated")).toEqual({ tools: [], skills: [] });
@@ -820,7 +820,7 @@ describe("listModels", () => {
 describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () => {
   it("defaults new bots to homelab machine and persists hostId changes", async () => {
     const h = createFakePluginHost({
-      pluginId: "bots",
+      pluginId: "kru",
       sdk: {
         hosts: {
           list: async () => [
@@ -858,18 +858,18 @@ describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () =>
 
   it("imports SOUL.md, MEMORY.md, settings.json, and extra .md files locally and from a machine", async () => {
     const h = createFakePluginHost({
-      pluginId: "bots",
+      pluginId: "kru",
       sdk: {
         hosts: {
           list: async () => [
             { id: "host_homelab", name: "homelab", status: "connected", os: { family: "linux" } },
           ],
           directory: async ({ path }: { path?: string }) => ({
-            directory: path ?? "/home/todayz/.openclaw/workspace",
-            parent: "/home/todayz/.openclaw",
+            directory: path ?? "/home/demo/.openclaw/workspace",
+            parent: "/home/demo/.openclaw",
             entries: [
-              { name: "SOUL.md", path: "/home/todayz/.openclaw/workspace/SOUL.md", kind: "file" },
-              { name: "USER.md", path: "/home/todayz/.openclaw/workspace/USER.md", kind: "file" },
+              { name: "SOUL.md", path: "/home/demo/.openclaw/workspace/SOUL.md", kind: "file" },
+              { name: "USER.md", path: "/home/demo/.openclaw/workspace/USER.md", kind: "file" },
             ],
           }),
         },
@@ -920,7 +920,7 @@ describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () =>
     await h.harness.behavior.callRpc("importFromMachine", {
       botId,
       hostId: "host_homelab",
-      path: "/home/todayz/.openclaw/workspace",
+      path: "/home/demo/.openclaw/workspace",
       mode: "replace",
     });
     const afterRemote = (await h.harness.behavior.callRpc("getBot", { botId })) as {
@@ -985,7 +985,7 @@ describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () =>
   it("supports sections, thread assignment/detachment, and peer coordination", async () => {
     const sentMessages: unknown[] = [];
     const h = createFakePluginHost({
-      pluginId: "bots",
+      pluginId: "kru",
       sdk: {
         projects: { list: async () => PROJECTS },
         providers: { list: async () => [{ id: "codex", displayName: "Codex", available: true }] },
@@ -1082,7 +1082,7 @@ describe("machines, SOUL/MEMORY, import, sections, coordination, and CUA", () =>
     );
 
     const h = createFakePluginHost({
-      pluginId: "bots",
+      pluginId: "kru",
       sdk: {
         projects: { list: async () => PROJECTS },
         threads: { spawn: async () => ({ id: "thr_cua_1" }) },

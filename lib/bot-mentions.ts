@@ -15,8 +15,8 @@ export function registerBotMentions(
   getBot: (botId: string) => Bot | undefined,
 ) {
   bb.ui.registerMentionProvider({
-    id: "bots",
-    label: "Bots",
+    id: "kru",
+    label: "Kru",
     triggers: ["@"],
     search({ trigger, query }) {
       if (trigger !== "@") return [];
@@ -29,7 +29,7 @@ export function registerBotMentions(
           const role = displayText(bot.role).toLocaleLowerCase();
           const id = bot.id.toLocaleLowerCase();
           const rank =
-            !needle || needle === "bots"
+            !needle || needle === "kru"
               ? 0
               : name === needle
                 ? 0
@@ -71,7 +71,7 @@ export function registerBotMentions(
           "Referenced bot (public metadata only; not your identity):",
           JSON.stringify(metadata),
           "Mentioning this bot does not send a message by itself.",
-          `To send an asynchronous coordination message to this bot, call bot_send_message or run: bb bots message ${shellQuote(bot.id)} '<message>'.`,
+          `To send an asynchronous coordination message to this bot, call bot_send_message or run: bb kru message ${shellQuote(bot.id)} '<message>'.`,
         ].join("\n"),
       };
     },

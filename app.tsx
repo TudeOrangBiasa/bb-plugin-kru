@@ -1,4 +1,4 @@
-// bb-plugin-bots — frontend entry.
+// bb-plugin-kru — frontend entry.
 import {
   useEffect,
   useRef,
@@ -62,7 +62,7 @@ function DocumentPane({
 }
 
 /**
- * Root route of the Bots panel. On desktop the Bots box lives in the Home
+ * Root route of the Kru panel. On desktop the Kru box lives in the Home
  * sidebar, so landing here opens the most recent published bot; with no bots
  * it offers the one action that matters.
  */
@@ -117,7 +117,7 @@ function BotsRoot() {
   if (data.bots.length > 0) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
-        Opening Bots…
+        Opening Kru…
       </div>
     );
   }
@@ -126,7 +126,7 @@ function BotsRoot() {
       <p className="text-sm font-medium">No bots yet</p>
       <p className="max-w-xs text-xs text-muted-foreground">
         Create a bot to give it its own SOUL, model, and chat history. It shows
-        up in the Bots box in your Home sidebar.
+        up in the Kru box in your Home sidebar.
       </p>
       <Button
         type="button"
@@ -225,17 +225,17 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
 
 export default definePluginApp((app) => {
   app.slots.navPanel({
-    id: "bots",
-    title: "Bots",
+    id: "kru",
+    title: "Kru",
     icon: "Bot",
     path: PANEL_PATH,
     component: BotsPanel,
   });
   app.slots.experimental_threadList({
     id: "inbox",
-    title: "T3 Inbox × Bots",
+    title: "T3 Inbox × Kru",
     description:
-      "A collapsible Bots box docked above a calm, static-order thread inbox.",
+      "A collapsible Kru box docked above a calm, static-order thread inbox.",
     component: ThreadInbox,
   });
   // The legacy header-action slot is still live in the bb app runtime (the

@@ -1,9 +1,9 @@
 ---
-name: bots
-description: "Operate BB Bots: read and update private bot SOUL/MEMORY/docs, coordinate asynchronously with peer bots, swarm via BB child threads, and control homelab CUA desktop sandboxes."
+name: kru
+description: "Operate Kru (BB bots): read and update private bot SOUL/MEMORY/docs, coordinate asynchronously with peer bots, swarm via BB child threads, and control homelab CUA desktop sandboxes."
 ---
 
-# Bots
+# Kru
 
 Each bot has private BB-managed state (SOUL.md, MEMORY.md up to 3,000 chars, settings.json, and extra Markdown documents), an optional default execution machine (default: `homelab`), and optional homelab CUA Computer Use sandboxes.
 
@@ -20,8 +20,8 @@ Each bot has private BB-managed state (SOUL.md, MEMORY.md up to 3,000 chars, set
 
 ## Inter-bot coordination
 
-- `bot_list_peers()` or `bb bots list [--json]` lists available bots and their IDs, roles, machines, and CUA status.
-- `bot_send_message({ bot, message, threadId? })` or `bb bots message <bot-id-or-name> "<message>"` sends an attributed asynchronous message (queues if busy). Do not send acknowledgement-only replies.
+- `bot_list_peers()` or `bb kru list [--json]` lists available bots and their IDs, roles, machines, and CUA status.
+- `bot_send_message({ bot, message, threadId? })` or `bb kru message <bot-id-or-name> "<message>"` sends an attributed asynchronous message (queues if busy). Do not send acknowledgement-only replies.
 
 ## Swarm and delegation: BB child threads only
 

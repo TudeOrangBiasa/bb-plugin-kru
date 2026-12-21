@@ -1,6 +1,6 @@
 # bots-core
 
-Go port of the bb-plugin-bots pure core (slice 1, from the verified spike in
+Go port of the Kru pure core (slice 1, from the verified spike in
 `swarm-checkup/spike-bots-go/`). One JSON object on stdin, return value as
 JSON on stdout, per subcommand. Only `row-to-bot` and `sort-chats` are wired
 into the plugin today (see `lib/gocore.ts`); the other subcommands are parity

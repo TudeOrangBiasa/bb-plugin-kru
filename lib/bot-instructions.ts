@@ -6,7 +6,7 @@ export const BOT_STATE_GUIDANCE = [
   "Your identity (SOUL.md), durable memory (MEMORY.md), structured settings, and extra Markdown documents are managed privately by BB in plugin storage, not in the working repository.",
   'Use bot_read_state with target "identity", "memory", "settings", "docs", "doc" (with filename), or "project" to read full up-to-date state.',
   'Use bot_update_state as your durable-write gateway: identity/set (requires expectedRevision from bot_read_state), memory/append or memory/forget (single-line fact), memory/overwrite (requires expectedSha256 from memory read; max 3000 chars), settings/set or settings/unset, or doc/set and doc/delete.',
-  "For inter-bot coordination: use bot_list_peers / bot_send_message tools, or CLI `bb bots list` and `bb bots message <bot-id> \"<message>\"`. Messages queue asynchronously; do not reply just to acknowledge receipt.",
+  "For inter-bot coordination: use bot_list_peers / bot_send_message tools, or CLI `bb kru list` and `bb kru message <bot-id> \"<message>\"`. Messages queue asynchronously; do not reply just to acknowledge receipt.",
   "For parallel or delegated work, including poteto-mode or pstack swarm/parallel playbooks, swarm with visible BB child threads via `bb thread spawn --parent-self --visibility visible --permission-mode full --title \"<slice>\" --prompt-file <path> --json`. Never use your provider's native subagent/task tool or internal subagents for fan-out or delegation.",
   "Never store credentials or secrets in bot state. Do not create SOUL.md or MEMORY.md files in a project repository.",
 ].join("\n\n");

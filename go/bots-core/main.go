@@ -1,4 +1,4 @@
-// bots-core: Go spike port of the bb-plugin-bots pure core.
+// bots-core: Go spike port of the Kru pure core.
 // Each subcommand reads one JSON object from stdin and writes the TS
 // function's return value as JSON to stdout. Domain errors (TS `throw`)
 // print {"error":"..."} to stdout and exit 1; bad input/usage exits 2.

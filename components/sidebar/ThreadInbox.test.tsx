@@ -248,11 +248,11 @@ async function mountSidebar(subPath = "") {
   const sidebar = app.threadLists.find((list) => list.id === "inbox");
   expect(sidebar).toBeDefined();
   const slot = renderSlot(sidebar!, SIDEBAR_PROPS, {
-    pluginId: "bots",
+    pluginId: "kru",
     context: {
       experimental_pluginPanel: {
-        pluginId: "bots",
-        path: "bots",
+        pluginId: "kru",
+        path: "kru",
         subPath,
       },
     },
@@ -263,7 +263,7 @@ async function mountSidebar(subPath = "") {
       projects: PROJECTS,
     },
   });
-  await slot.findByText("Bots");
+  await slot.findByText("Kru");
   return slot;
 }
 
@@ -408,9 +408,9 @@ describe("merged Home sidebar", () => {
   it("collapses the Bots box into one compact row and expands it again", async () => {
     const slot = await mountSidebar();
     await slot.findByText("Pirate");
-    fireEvent.click(slot.getByLabelText("Collapse Bots"));
+    fireEvent.click(slot.getByLabelText("Collapse Kru"));
     expect(slot.queryByText("Pirate")).toBeNull();
-    const expand = await slot.findByLabelText("Expand Bots box");
+    const expand = await slot.findByLabelText("Expand Kru box");
     expect(window.localStorage.getItem("bots:box:collapsed")).toBe("1");
     fireEvent.click(expand);
     expect(await slot.findByText("Pirate")).toBeTruthy();

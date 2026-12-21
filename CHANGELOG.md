@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.0] - 2026-12-21
+
+### Changed
+
+- Renamed the plugin and package to Kru (`bb-plugin-kru`), moved listing
+  metadata to the new repository, and added the `bb kru` CLI name.
+- Added screenshots, listing overview, credits, setup docs, and a complete
+  README for the crew features.
+
 ## [1.4.0] - 2026-12-03
 
 ### Added

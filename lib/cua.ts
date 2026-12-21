@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import {
@@ -23,7 +25,7 @@ export {
   resolveSandboxName,
   sanitizeSandboxName,
 };
-export const CUA_BIN = "/home/todayz/.local/bin/cua";
+export const CUA_BIN = join(homedir(), ".local/bin/cua");
 
 export interface CuaPolicy {
   maxConcurrentSandboxes: number;

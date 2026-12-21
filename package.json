@@ -1,14 +1,14 @@
 {
-  "name": "bb-plugin-bots",
-  "version": "1.4.0",
+  "name": "bb-plugin-kru",
+  "version": "2.0.0",
   "type": "module",
   "engines": {
     "bb": ">=0.48.1",
     "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
-    "name": "Bots",
-    "description": "Create custom bots with their own SOUL, MEMORY, markdown docs, machine selection, peer coordination, and homelab CUA desktop sandboxes.",
+    "name": "Kru",
+    "description": "Give every assistant a role with its own SOUL, MEMORY, docs, model, and optional desktop sandbox.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -52,5 +52,36 @@
     "build": "bb plugin build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "description": "Bot crew for BB with private SOUL, MEMORY, docs, machine selection, peer messaging, and CUA sandboxes.",
+  "license": "MIT",
+  "keywords": [
+    "bb-plugin",
+    "bb",
+    "bots",
+    "agents",
+    "soul",
+    "memory",
+    "crew",
+    "swarm",
+    "cua"
+  ],
+  "homepage": "https://github.com/TudeOrangBiasa/bb-plugin-kru#readme",
+  "bugs": {
+    "url": "https://github.com/TudeOrangBiasa/bb-plugin-kru/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TudeOrangBiasa/bb-plugin-kru.git"
+  },
+  "bbMarketplace": {
+    "category": "agents-and-providers",
+    "secondaryCategories": [
+      "thread-management"
+    ],
+    "screenshots": [
+      "./screenshots/kru-home.png",
+      "./screenshots/kru-context.png"
+    ]
   }
 }
