@@ -391,6 +391,22 @@ describe("merged Home sidebar", () => {
     slot.lifecycle.unmount();
   });
 
+  it("opens a bot chat in BB's native thread view from the Bots box", async () => {
+    const slot = await mountSidebar();
+    fireEvent.click(await slot.getByLabelText("Expand Pirate threads"));
+    const chatList = slot.getByRole("list", { name: "Pirate recent threads" });
+    const chatButton = Array.from(chatList.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Bot chat"),
+    );
+    expect(chatButton).toBeDefined();
+    fireEvent.click(chatButton!);
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toThread",
+      threadId: "thr_bot",
+    });
+    slot.lifecycle.unmount();
+  });
+
   it("highlights the active bot and chat when a bot route is open", async () => {
     const slot = await mountSidebar("bot_1/thr_bot");
     const botRow = await slot.findByRole("button", { name: "Open Pirate" });

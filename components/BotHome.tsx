@@ -266,9 +266,7 @@ export function BotHome({
         botId,
         request: { ...request },
       });
-      navigate.toPluginPanel(PANEL_PATH, {
-        subPath: `${botId}/${started.threadId}`,
-      });
+      navigate.toThread(started.threadId);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
       throw cause;
@@ -426,11 +424,7 @@ export function BotHome({
                         <ChatRow
                           chat={chat}
                           archived={false}
-                          onOpen={() =>
-                            navigate.toPluginPanel(PANEL_PATH, {
-                              subPath: `${botId}/${chat.threadId}`,
-                            })
-                          }
+                          onOpen={() => navigate.toThread(chat.threadId)}
                           reload={reload}
                         />
                       </li>
@@ -463,11 +457,7 @@ export function BotHome({
                           <ChatRow
                             chat={chat}
                             archived
-                            onOpen={() =>
-                              navigate.toPluginPanel(PANEL_PATH, {
-                                subPath: `${botId}/${chat.threadId}`,
-                              })
-                            }
+                            onOpen={() => navigate.toThread(chat.threadId)}
                             reload={reload}
                           />
                         </li>

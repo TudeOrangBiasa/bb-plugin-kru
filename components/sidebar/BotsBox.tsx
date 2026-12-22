@@ -276,7 +276,9 @@ export function BotsBox({
     updateExpanded((current) =>
       current.includes(botId) ? current : [...current, botId],
     );
-    navigate.toPluginPanel(PANEL_PATH, { subPath: `${botId}/${threadId}` });
+    // Bot chats are ordinary BB threads: open them in the native thread view
+    // so the header's child-thread chip and the Info pane stay available.
+    navigate.toThread(threadId);
     onNavigate();
   };
 

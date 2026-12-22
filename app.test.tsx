@@ -306,9 +306,8 @@ describe("bots nav panel", () => {
     expect(list.textContent).toContain("Ahoy there");
     fireEvent.click(list.querySelector("button")!);
     expect(slot.inspection.navigateCalls).toContainEqual({
-      method: "toPluginPanel",
-      path: "kru",
-      options: { subPath: "bot_1/thr_new" },
+      method: "toThread",
+      threadId: "thr_new",
     });
     fireEvent.click(slot.getByLabelText("Collapse Pirate threads"));
     expect(slot.queryByRole("list", { name: "Pirate recent threads" })).toBeNull();
@@ -354,6 +353,19 @@ describe("bots nav panel", () => {
     slot.lifecycle.unmount();
   });
 
+  it("redirects legacy panel chat deep links to the native thread view", async () => {
+    const panel = await loadPanel();
+    const slot = renderSlot(panel, { subPath: "bot_1/thr_new" }, { rpc: RPC });
+
+    await waitFor(() =>
+      expect(slot.inspection.navigateCalls).toContainEqual({
+        method: "toThread",
+        threadId: "thr_new",
+      }),
+    );
+    slot.lifecycle.unmount();
+  });
+
   it("renders the chat list inside the bot page and navigates to a chat on click", async () => {
     const panel = await loadPanel();
     const slot = renderSlot(panel, { subPath: "bot_1" }, { rpc: RPC });
@@ -366,9 +378,8 @@ describe("bots nav panel", () => {
     chatRowLabel!.closest("button")!.click();
 
     expect(slot.inspection.navigateCalls).toContainEqual({
-      method: "toPluginPanel",
-      path: "kru",
-      options: { subPath: "bot_1/thr_new" },
+      method: "toThread",
+      threadId: "thr_new",
     });
     slot.lifecycle.unmount();
   });
@@ -606,9 +617,8 @@ describe("bots nav panel", () => {
 
     await waitFor(() =>
       expect(slot.inspection.navigateCalls).toContainEqual({
-        method: "toPluginPanel",
-        path: "kru",
-        options: { subPath: "bot_2/thr_from_home" },
+        method: "toThread",
+        threadId: "thr_from_home",
       }),
     );
     const startChatCall = slot.inspection.rpcCalls.find(

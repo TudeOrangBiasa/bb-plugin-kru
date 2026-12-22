@@ -14,7 +14,6 @@ import {
 import type { PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { parseRoute } from "@/bots";
-import { BotChatView } from "@/components/BotChatView";
 import { BotEditor } from "@/components/BotEditor";
 import { BotHome } from "@/components/BotHome";
 import { BotRail } from "@/components/BotRail";
@@ -66,6 +65,18 @@ function DocumentPane({
  * sidebar, so landing here opens the most recent published bot; with no bots
  * it offers the one action that matters.
  */
+function NativeThreadRedirect({ threadId }: { threadId: string }) {
+  const navigate = useBbNavigate();
+  useEffect(() => {
+    navigate.toThread(threadId);
+  }, [navigate, threadId]);
+  return (
+    <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+      Opening thread…
+    </div>
+  );
+}
+
 function BotsRoot() {
   const rpc = useBotsRpc();
   const navigate = useBbNavigate();
@@ -198,13 +209,9 @@ function BotsPanel({ subPath }: PluginNavPanelProps) {
       content = <BotHome botId={route.botId} onBack={onBack} />;
       break;
     case "chat":
-      content = (
-        <BotChatView
-          botId={route.botId}
-          threadId={route.threadId}
-          onBack={onBack}
-        />
-      );
+      // Legacy bot-chat deep links open in BB's native thread view so the
+      // thread keeps its header, child-thread chip and Info pane.
+      content = <NativeThreadRedirect threadId={route.threadId} />;
       break;
   }
 

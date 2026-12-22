@@ -627,9 +627,7 @@ export function BotRail({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      navigate.toPluginPanel(PANEL_PATH, {
-                                        subPath: `${bot.id}/${chat.threadId}`,
-                                      })
+                                      navigate.toThread(chat.threadId)
                                     }
                                     aria-current={
                                       selectedThreadId === chat.threadId
